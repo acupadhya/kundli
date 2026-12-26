@@ -1315,4 +1315,19 @@ addEventListener('hashchange', () => render().then(() => $('#page').focus({ prev
 addEventListener('online', sync);
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && sync());
 render().then(sync);
-if (import.meta.env.PROD) navigator.serviceWorker?.register('./sw.js').catch(console.error);
+// Android keeps the app alive for days, so a new version cannot wait for it to close. It takes over on Home, where nothing is being typed.
+if (import.meta.env.PROD && navigator.serviceWorker) {
+  const worker = navigator.serviceWorker;
+  let stale = false;
+  const renew = (reg) => {
+    if (!['', '#home'].includes(location.hash) || $('dialog[open]')) return;
+    if (stale) location.reload(); else if (worker.controller) reg.waiting?.postMessage('take over');
+  };
+  worker.register('./sw.js').then((reg) => {
+    if (worker.controller) worker.addEventListener('controllerchange', () => { stale = true; renew(reg); });
+    reg.addEventListener('updatefound', () => { const next = reg.installing; next.addEventListener('statechange', () => next.state === 'installed' && renew(reg)); });
+    addEventListener('hashchange', () => renew(reg));
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renew(reg); reg.update().catch(() => {}); } });
+    renew(reg);
+  }).catch(console.error);
+}

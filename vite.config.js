@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
 // Writes sw.js, which keeps every file of the build for offline use. A new build is a new cache;
-// it takes over once all windows of the old one are closed.
+// it takes over when the app is on Home, or once all its windows are closed.
 const offline = {
   name: 'offline',
   writeBundle({ dir }) {
