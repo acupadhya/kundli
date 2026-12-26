@@ -5,9 +5,9 @@ import { standInSheet } from './stand-in-sheet.js';
 const memory = new Map();
 globalThis.localStorage = { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
-const { deleteChart, deletePeriod, describe, descriptions, getChart, saveChart, savedPeriods, savePeriod, savedCharts, allCharts, syncNow, syncState, updateSettings } = await import('../src/store.js');
+const { deleteChart, deletePeriod, describe, descriptions, getChart, saveChart, savedPalms, savePalm, savedPeriods, savePeriod, savedCharts, allCharts, syncNow, syncState, updateSettings } = await import('../src/store.js');
 
-let sheet, during, online;
+let sheet, during, online, sent, answered;
 const sync = () => syncNow(() => {});
 const rows = () => sheet.tabs.Horoscopes.cells.slice(1);
 const pause = () => new Promise((r) => setTimeout(r, 3)); // so that two edits get different times
@@ -20,8 +20,9 @@ beforeEach(() => {
   during = undefined;
   online = true;
   globalThis.fetch = async (_, { body }) => {
+    sent = body;
     if (!online) throw new TypeError('Failed to fetch');
-    const text = sheet.post(body);
+    const text = answered = sheet.post(body);
     during?.();
     during = undefined;
     return { text: async () => text };
@@ -157,7 +158,7 @@ test('a description written while a sync is out is not lost', async () => {
 test('a sheet with the older script still backs up charts, and descriptions wait', async () => {
   const { fetch } = globalThis;
   globalThis.fetch = async (...args) => {
-    const { descriptions: _, periods, ...older } = JSON.parse(await (await fetch(...args)).text());
+    const { descriptions: _, periods, palms, ...older } = JSON.parse(await (await fetch(...args)).text());
     return { text: async () => JSON.stringify(older) };
   };
   saveChart(birth);
@@ -193,4 +194,36 @@ test('saved periods are backed up, restored, edited, removed, and go with their 
   await sync();
   assert.equal(savedPeriods().length, 0);
   assert.equal(cells[1][8], 'Deleted');
+});
+
+test('palms are backed up, and their drawings are not sent again once both sides have them', async () => {
+  const { id } = saveChart(birth);
+  const drawing = `p1:${'A'.repeat(20000)}`;
+  const palm = { id: `${id}:Left`, chart: id, name: 'Asha', hand: 'Left', shape: 'Air', life: 'Long', head: '', heart: '', fate: '', sun: '', mercury: '', marriage: '', mounts: '', marks: '', note: 'Clear', drawing, lines: '[[0,1,2,3,4]]' };
+  savePalm(palm);
+  await sync();
+  assert.equal(savedPalms()[0].dirty, false);
+  assert.ok(answered.length < 2000);
+  await sync();
+  assert.ok(sent.length < 2000 && answered.length < 2000);
+  otherDevice();
+  await sync();
+  const { updated, status, dirty, ...back } = savedPalms()[0];
+  assert.deepEqual(back, palm);
+  await pause();
+  sheet.tabs.Palms.cells[1][13] = 'Edited in the sheet';
+  sheet.onEdit({ range: sheet.tabs.Palms.getRange(2, 14) });
+  await sync();
+  assert.equal(savedPalms()[0].note, 'Edited in the sheet');
+  assert.equal(savedPalms()[0].drawing, drawing);
+  await pause();
+  during = () => savePalm({ ...savedPalms()[0], note: 'Newer' });
+  await sync();
+  assert.equal(savedPalms()[0].note, 'Newer');
+  assert.equal(sheet.tabs.Palms.cells[1][13], 'Newer');
+  await pause();
+  deleteChart(id);
+  await sync();
+  assert.equal(savedPalms().length, 0);
+  assert.equal(sheet.tabs.Palms.cells[1][18], 'Deleted');
 });

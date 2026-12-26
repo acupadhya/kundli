@@ -19,6 +19,15 @@ export function fromPeriodRow(row) {
   return { id, name, dasha, start, end, note, chart, updated, status };
 }
 
+// Order of the Palms tab. lines: what was traced over the drawing.
+const PALM = ['id', 'name', 'hand', 'shape', 'life', 'head', 'heart', 'fate', 'sun', 'mercury', 'marriage', 'mounts', 'marks', 'note', 'drawing', 'lines', 'chart', 'updated', 'status'];
+export const toPalmRow = (p) => PALM.map((field) => String(p[field] ?? ''));
+export function fromPalmRow(row) {
+  const palm = Object.fromEntries(PALM.map((field, i) => [field, String(row[i]).trim()]));
+  if (!['Left', 'Right'].includes(palm.hand)) throw new Error('Enter its hand as Left or Right.');
+  return palm;
+}
+
 // Returns what is wrong with a record, or ''.
 export function validate(r) {
   if (!r.name) return 'Enter a name.';
@@ -71,11 +80,11 @@ export function mergeDescriptions(local, rows) {
   return all;
 }
 
-export async function exchange({ url, key }, charts, periods, descriptions) {
+export async function exchange({ url, key }, charts, periods, palms, descriptions) {
   const response = await fetch(url, {
     method: 'POST',
     // A plain string body avoids a CORS preflight, which Apps Script cannot answer.
-    body: JSON.stringify({ key, rows: charts.filter((r) => r.dirty).map(toRow), periods: periods.filter((p) => p.dirty).map(toPeriodRow), descriptions: Object.entries(descriptions).filter(([, d]) => d.dirty).map(([id, d]) => [id, d.name, d.text, d.updated]) }),
+    body: JSON.stringify({ key, rows: charts.filter((r) => r.dirty).map(toRow), periods: periods.filter((p) => p.dirty).map(toPeriodRow), palms: palms.filter((p) => p.dirty).map(toPalmRow), knownPalms: Object.fromEntries(palms.map((p) => [p.id, p.updated])), descriptions: Object.entries(descriptions).filter(([, d]) => d.dirty).map(([id, d]) => [id, d.name, d.text, d.updated]) }),
     credentials: 'omit',
     signal: AbortSignal.timeout(45000),
   });
@@ -86,5 +95,6 @@ export async function exchange({ url, key }, charts, periods, descriptions) {
     throw new Error('Google did not run the script. Check that it is deployed as a web app with access set to "Anyone".');
   }
   if (answer.error) throw new Error(answer.error);
+  if (answer.palms) answer.palms = answer.palms.map((row) => (row.length === 1 ? toPalmRow(palms.find((p) => p.id === row[0])) : row));
   return answer;
 }

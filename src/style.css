@@ -81,7 +81,7 @@ h2.muted { font-size: 1rem; }
 .field > div { min-width: 0; }
 label, fieldset { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; color: var(--muted); font-size: .9rem; }
 legend { padding: 0 0 6px; }
-input:not([type=radio], [type=checkbox]), select, textarea { width: 100%; min-width: 0; min-height: 52px; padding: 0 14px; border: 1.5px solid var(--amber); border-radius: 0; background: var(--page); color: var(--ink); font-size: 1.05rem; }
+input:not([type=radio], [type=checkbox], [type=range], [type=file]), select, textarea { width: 100%; min-width: 0; min-height: 52px; padding: 0 14px; border: 1.5px solid var(--amber); border-radius: 0; background: var(--page); color: var(--ink); font-size: 1.05rem; }
 input::placeholder { color: #8f8f95; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .choice { display: flex; border: 1.5px solid var(--amber); }
@@ -129,6 +129,7 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 th, td { padding: 10px 8px; text-align: left; white-space: nowrap; border-bottom: 1px solid #1a1b1e; }
 thead th { background: var(--amber); color: #000; font-weight: 600; }
 tbody th { font-weight: 400; }
+.facts td { white-space: pre-line !important; }
 .facts th, .facts td { white-space: normal; vertical-align: top; overflow-wrap: anywhere; }
 .facts th { width: 38%; color: var(--muted); }
 .band { margin: 0 -16px; padding: 9px 16px; background: var(--amber); color: #000; }
@@ -194,3 +195,17 @@ textarea { padding: 12px 14px !important; font-family: inherit; line-height: 1.4
 .over summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); }
 #plan { width: min(440px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
 #plan::backdrop { background: #000a; }
+canvas.palm { display: block; width: 100%; max-width: 420px; margin: 0 auto; border: 1.5px solid var(--amber); }
+.palm-edit { display: grid; gap: 24px; }
+.palm-edit canvas { touch-action: none; cursor: crosshair; }
+.file { cursor: pointer; font-size: 1rem; }
+.file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.file:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
+input[type=range] { width: 100%; height: 44px; margin: 0; }
+.palm-edit .check { margin-left: 0; }
+.pens { display: flex; flex-wrap: wrap; gap: 8px; }
+.pens button { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1.5px solid transparent; border-radius: 22px; background: var(--surface); }
+.pens [aria-pressed=true] { border-color: #fff; }
+.pens i, .legend i { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border-radius: 50%; }
+@media (min-width: 800px) { .palm-edit { grid-template-columns: minmax(0, 420px) minmax(0, 460px); gap: 40px; } }
+[hidden] { display: none !important; }

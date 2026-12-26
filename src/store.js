@@ -1,7 +1,8 @@
-import { exchange, fromPeriodRow, merge, mergeDescriptions } from './sync.js';
+import { exchange, fromPalmRow, fromPeriodRow, merge, mergeDescriptions } from './sync.js';
 
 const CHARTS = 'kundli.charts';
 const PERIODS = 'kundli.periods';
+const PALMS = 'kundli.palms';
 const DESCRIPTIONS = 'kundli.descriptions';
 const SETTINGS = 'kundli.settings';
 const read = (key, fallback) => JSON.parse(localStorage.getItem(key)) ?? fallback;
@@ -22,10 +23,11 @@ export const savedCharts = () => kept(CHARTS).sort((a, b) => (a.updated < b.upda
 export const getChart = (id) => savedCharts().find((r) => r.id === id);
 
 export const saveChart = (record) => put(CHARTS, record);
-// Its saved periods go with it.
+// Its saved periods and palms go with it.
 export function deleteChart(id) {
   saveChart({ ...getChart(id), status: 'Deleted' });
   savedPeriods().filter((p) => p.chart === id).forEach(deletePeriod);
+  savedPalms().filter((p) => p.chart === id).forEach(deletePalm);
 }
 
 // Dasha periods kept for later, earliest first: { id, chart, name, dasha: 'Rahu › Mercury', start, end, note }.
@@ -34,11 +36,18 @@ export const savedPeriods = () => kept(PERIODS).sort((a, b) => (a.start < b.star
 export const savePeriod = (period) => put(PERIODS, period);
 export const deletePeriod = (period) => savePeriod({ ...period, status: 'Deleted' });
 
+// One record for each hand of a kundli. shortcut: the browser keeps about 5 MB here, roughly 200 people
+// with both hands drawn; move to IndexedDB if that is ever too little.
+export const allPalms = () => read(PALMS, []);
+export const savedPalms = () => kept(PALMS);
+export const savePalm = (palm) => put(PALMS, palm);
+export const deletePalm = (palm) => savePalm({ ...palm, status: 'Deleted' });
+
 // What the user wrote about each pane and chart.
 export const descriptions = () => read(DESCRIPTIONS, {});
 export const describe = (id, name, text) => write(DESCRIPTIONS, { ...descriptions(), [id]: { name, text, updated: new Date().toISOString(), dirty: true } });
 
-// oldScript: the sheet still runs a script from before periods and descriptions existed.
+// oldScript: the sheet still runs a script from before periods, palms or descriptions existed.
 export const syncState = { running: false, error: '', problems: [], last: '', oldScript: false };
 let again = false;
 
@@ -56,7 +65,7 @@ export async function syncNow(onChange) {
     let passes = 0;
     do {
       again = false;
-      const answer = await exchange(link, allCharts(), allPeriods(), descriptions());
+      const answer = await exchange(link, allCharts(), allPeriods(), allPalms(), descriptions());
       if (settings().link?.url !== link.url) break; // unlinked meanwhile
       // Read again: a chart may have been edited while the request was out.
       const { merged, problems } = merge(allCharts(), answer.rows);
@@ -66,9 +75,14 @@ export async function syncNow(onChange) {
         write(PERIODS, periods.merged);
         problems.push(...periods.problems);
       }
+      if (answer.palms) {
+        const palms = merge(allPalms(), answer.palms, fromPalmRow, 17);
+        write(PALMS, palms.merged);
+        problems.push(...palms.problems);
+      }
       if (answer.descriptions) write(DESCRIPTIONS, mergeDescriptions(descriptions(), answer.descriptions));
-      Object.assign(syncState, { error: '', problems, last: new Date().toISOString(), oldScript: !answer.periods || !answer.descriptions });
-    } while ((again || allCharts().some((r) => r.dirty) || (!syncState.oldScript && [...allPeriods(), ...Object.values(descriptions())].some((d) => d.dirty))) && ++passes < 3);
+      Object.assign(syncState, { error: '', problems, last: new Date().toISOString(), oldScript: !answer.palms || !answer.periods || !answer.descriptions });
+    } while ((again || allCharts().some((r) => r.dirty) || (!syncState.oldScript && [...allPeriods(), ...allPalms(), ...Object.values(descriptions())].some((d) => d.dirty))) && ++passes < 3);
   } catch (err) {
     syncState.error = err instanceof TypeError || !navigator.onLine ? 'No connection to Google. Charts are safe on this device and will be sent later.' : err.name === 'TimeoutError' ? 'Google took too long to answer. It will be tried again.' : err.message;
   } finally {

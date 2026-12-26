@@ -4,7 +4,8 @@ import { drawChart, SHORT } from './chart-svg.js';
 import { findCities, loadCities } from './cities.js';
 import { AYANAMSAS, castChart, loadEngine, RULES } from './engine.js';
 import { ashtakavarga, bhavaOf, SIGN_LORDS, signOf, SIGNS, subLords, subPeriods, varga, VARGAS } from './jyotish.js';
-import { deleteChart, deletePeriod, describe, descriptions, getChart, savedCharts, savedPeriods, saveChart, savePeriod, settings, syncNow, syncState, updateSettings } from './store.js';
+import { findLines, LINES, packDots, paintPalm, readPhoto, readTraces, unpackDots } from './palm.js';
+import { deleteChart, deletePalm, deletePeriod, describe, descriptions, getChart, savedCharts, savedPalms, savedPeriods, saveChart, savePalm, savePeriod, settings, syncNow, syncState, updateSettings } from './store.js';
 import { validate } from './sync.js';
 import { formatOffset, parseCoordinate, parseOffset, stepTime, zoneOffset } from './time.js';
 
@@ -20,7 +21,7 @@ const ICONS = {
   cloud: icon('M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.500 4.300 4.300 0 0 0 7 18'), more: icon('M12 5v.01M12 12v.01M12 19v.01'),
 };
 const TABS = [
-  ['lagna', 'Lagna'], ['navamsha', 'Navamsha'], ['dasha', 'Dasha'], ['planets', 'Planets'], ['details', 'Birth details'], ['panchang', 'Panchang'], ['moon', 'Moon'],
+  ['lagna', 'Lagna'], ['navamsha', 'Navamsha'], ['dasha', 'Dasha'], ['planets', 'Planets'], ['details', 'Birth details'], ['palms', 'Palms'], ['panchang', 'Panchang'], ['moon', 'Moon'],
   ['chalit', 'Chalit'], ['chalit-table', 'Chalit table'], ['sub', 'Planets-sub'], ['ashtakvarga', 'Ashtakvarga'], ['karakamsha', 'Karakamsha'], ['swamsa', 'Swamsa'], ['transit', 'Transit'], ['shodashvarga', 'Shodashvarga'],
 ];
 // Everything that can have a description. Lagna and navamsha share theirs with D-1 and D-9.
@@ -34,6 +35,7 @@ const wide = matchMedia('(min-width: 1000px)');
 let current = JSON.parse(sessionStorage.getItem('kundli.current'));
 let tab = 'lagna';
 let describing = 'lagna';
+let palmHand = 'Left';
 let transitFrom = 'Lagna';
 let transitAt = null; // null follows the clock
 let transitUnit = 'day';
@@ -112,6 +114,11 @@ const pages = {
       <p class="muted"><a href="https://github.com/acupadhya/kundli" target="_blank" rel="noopener">Source code</a> (AGPL). Calculations: Swiss Ephemeris. Places: GeoNames (CC BY 4.0). Not connected with Jagannatha Hora or AstroSage.</p></div>`];
   },
 
+  palm(hand) {
+    if (!current || !['Left', 'Right'].includes(hand)) return missing();
+    return [`${hand} palm`, palmForm(hand), () => wirePalm(hand)];
+  },
+
   async chart() {
     if (!current) return missing();
     const s = settings();
@@ -128,6 +135,7 @@ const pages = {
       chosen.parentElement.scrollLeft = chosen.offsetLeft - (chosen.parentElement.clientWidth - chosen.offsetWidth) / 2;
       if (shown === 'dasha') fillDashas(chart);
       if (shown === 'transit') wireTransit(chart, s, swe);
+      if (shown === 'palms') showPalm();
     }];
   },
 };
@@ -204,6 +212,13 @@ const panels = {
     const rows = ashtakavarga(chart.points, s.rules === 'jhora');
     return table(['Sign', ...rows.map((r) => SHORT[r.name]), 'Total'], SIGNS.map((name, i) => [name, ...rows.map((r) => r.signs[i]), `<b>${rows.reduce((sum, r) => sum + r.signs[i], 0)}</b>`]));
   },
+  palms() {
+    const palm = palmOf(palmHand);
+    const written = palm ? PALM_FIELDS.filter(([field]) => palm[field]) : [];
+    return `<div class="choice" role="group" aria-label="Hand">${['Left', 'Right'].map((h) => `<button data-act="palm-hand" data-id="${h}" aria-pressed="${h === palmHand}">${h}</button>`).join('')}</div>
+      ${palm ? `<canvas class="palm" width="600" height="800" role="img" aria-label="Drawing of the ${palmHand.toLowerCase()} palm"></canvas>${lineKey(palm)}${facts(written.map(([field, label]) => [label, palm[field]]))}` : `<p class="muted">Nothing saved for the ${palmHand.toLowerCase()} palm yet.</p>`}
+      <div class="row"><a class="btn ${palm ? 'line' : ''}" href="#palm/${palmHand}">${palm ? 'Edit' : 'Add'} ${palmHand.toLowerCase()} palm</a>${palm ? '<button class="btn line" data-act="palm-delete">Delete</button>' : ''}</div>`;
+  },
   dasha: () => '<div id="kept" class="stack"></div><h2 class="band">Vimshottari dasha</h2><p class="muted">Press and hold a period to save it for later. With a mouse, right-click it.</p><div class="dasha"></div>',
 };
 
@@ -245,6 +260,126 @@ function wireTransit(chart, s, swe) {
 function nowIn(offset, now = new Date()) {
   const [date, time] = new Date(+now + offset * 36e5).toISOString().split('T');
   return { date, time: time.slice(0, 8), offset };
+}
+
+const PALM_FIELDS = [['shape', 'Hand shape'], ['life', 'Life line'], ['head', 'Head line'], ['heart', 'Heart line'], ['fate', 'Fate line'], ['sun', 'Sun line'], ['mercury', 'Mercury line'], ['marriage', 'Marriage lines'], ['mounts', 'Mounts'], ['marks', 'Special marks'], ['note', 'Note']];
+const palmOf = (hand) => savedPalms().find((p) => current.id && p.chart === current.id && p.hand === hand);
+function lineKey(palm) {
+  const used = new Set(readTraces(palm.lines).map(([line]) => line));
+  return used.size ? `<p class="legend">${LINES.map(([name, colour], i) => (used.has(i) ? `<span><i style="background:${colour}"></i>${name}</span>` : '')).join('')}</p>` : '';
+}
+async function showPalm() {
+  const palm = palmOf(palmHand);
+  if (!palm) return;
+  const canvas = $('canvas.palm');
+  paintPalm(canvas, { hand: palm.hand, dots: await unpackDots(palm.drawing), traces: readTraces(palm.lines) });
+}
+
+function palmForm(hand) {
+  const palm = palmOf(hand) ?? {};
+  return `<form id="palm" class="palm-edit">
+    <div class="stack"><div class="row"><label class="btn line file">Take or choose a photo<input type="file" accept="image/*" id="palm-photo"></label></div>
+      <p class="muted">Hold the phone upright and fill the picture with the palm, in even light. The app keeps only a line drawing. The photo is never saved or sent.</p>
+      <div id="photo-tools" class="stack" hidden><label>Detail<input type="range" id="palm-detail" min="1" max="14" step="0.5" value="9"></label>
+        <label class="check"><input type="checkbox" id="palm-see">Show the photo while tracing</label></div>
+      <div class="pens" role="group" aria-label="Line to trace">${LINES.map(([name, colour], i) => `<button type="button" data-pen="${i}" aria-pressed="${!i}"><i style="background:${colour}"></i>${name}</button>`).join('')}</div>
+      <canvas class="palm" width="600" height="800" role="img" aria-label="Drawing of the ${hand.toLowerCase()} palm. Trace lines on it with a finger or mouse."></canvas>
+      <div class="row"><button class="btn line small" type="button" id="palm-undo">Undo</button><button class="btn line small" type="button" id="palm-clear">Clear drawing</button></div></div>
+    <div class="stack">${PALM_FIELDS.map(([field, label]) => (field === 'shape'
+      ? `<label>${label}<select name="shape">${['', 'Earth', 'Air', 'Fire', 'Water'].map((x) => `<option ${x === (palm.shape ?? '') ? 'selected' : ''} value="${x}">${x || 'Not set'}</option>`).join('')}</select></label>`
+      : `<label>${label}${field === 'note' ? `<textarea name="note" rows="4" maxlength="5000">${esc(palm.note ?? '')}</textarea>` : `<input name="${field}" maxlength="1000" autocomplete="off" value="${esc(palm[field] ?? '')}">`}</label>`)).join('')}
+      <button class="btn big">Save palm</button></div></form>`;
+}
+
+async function wirePalm(hand) {
+  const form = $('#palm');
+  const canvas = $('canvas.palm');
+  const saved = palmOf(hand);
+  const traces = readTraces(saved?.lines);
+  let dots = null, photo = null, grey = null, pen = 0, stroke = null, changed = false;
+  const paint = () => paintPalm(canvas, { hand, dots, traces, photo: $('#palm-see').checked ? photo : null });
+  const redraw = () => { dots = findLines(grey, 15 - $('#palm-detail').value); changed = true; paint(); };
+
+  $('#palm-photo').onchange = async (e) => {
+    const [file] = e.target.files;
+    e.target.value = '';
+    if (!file) return;
+    if (traces.length && !confirm('Start again with this photo? The lines traced so far will be removed.')) return;
+    try {
+      ({ photo, grey } = await readPhoto(file));
+    } catch {
+      toast('This picture could not be opened. Try a JPG or PNG photo.');
+      return;
+    }
+    traces.length = 0;
+    $('#photo-tools').hidden = false;
+    redraw();
+  };
+  $('#palm-detail').oninput = redraw;
+  $('#palm-see').onchange = paint;
+  form.querySelectorAll('[data-pen]').forEach((b) => {
+    b.onclick = () => {
+      pen = Number(b.dataset.pen);
+      form.querySelectorAll('[data-pen]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+    };
+  });
+  $('#palm-undo').onclick = () => { traces.pop(); paint(); };
+  $('#palm-clear').onclick = () => {
+    if (!confirm('Remove the drawing and all traced lines? Your written reading stays.')) return;
+    traces.length = 0;
+    dots = photo = grey = null;
+    changed = true;
+    $('#photo-tools').hidden = true;
+    $('#palm-see').checked = false;
+    paint();
+  };
+
+  const spot = (e) => {
+    const box = canvas.getBoundingClientRect();
+    return [Math.round(((e.clientX - box.left) / box.width) * 300), Math.round(((e.clientY - box.top) / box.height) * 400)];
+  };
+  canvas.onpointerdown = (e) => {
+    if (e.button || !e.isPrimary) return;
+    canvas.setPointerCapture(e.pointerId);
+    stroke = [pen, ...spot(e)];
+    traces.push(stroke);
+  };
+  canvas.onpointermove = (e) => {
+    if (!stroke || !e.isPrimary) return;
+    const [x, y] = spot(e);
+    if (Math.hypot(x - stroke.at(-2), y - stroke.at(-1)) < 3) return;
+    stroke.push(x, y);
+    paint();
+  };
+  canvas.onpointerup = canvas.onpointercancel = () => {
+    if (stroke && stroke.length < 5) traces.splice(traces.indexOf(stroke), 1); // a tap, not a line
+    stroke = null;
+    if (JSON.stringify(traces).length > 40000) { traces.pop(); toast('This drawing is full. Undo some lines to add more.'); }
+    paint();
+  };
+
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const drawing = changed ? (dots ? await packDots(dots) : '') : saved?.drawing ?? '';
+    try {
+      if (!current.id || !getChart(current.id)) show(saveChart(current));
+      savePalm({ ...Object.fromEntries([...new FormData(form)].filter(([field]) => field).map(([field, value]) => [field, value.trim()])), id: `${current.id}:${hand}`, chart: current.id, name: current.name, hand, drawing, lines: traces.length ? JSON.stringify(traces) : '' });
+    } catch (err) {
+      console.error(err);
+      toast('Not saved: this device has no room left for the app.');
+      return;
+    }
+    navigator.storage?.persist?.();
+    palmHand = hand;
+    tab = 'palms';
+    location.hash = '#chart';
+    sync();
+    toast(settings().link ? 'Palm saved. Backing up to your sheet.' : 'Palm saved on this device.');
+  };
+
+  paint();
+  dots = await unpackDots(saved?.drawing);
+  if (dots) paint();
 }
 
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -460,7 +595,7 @@ function describeOptions() {
 }
 
 function linkSteps() {
-  return `<p>Every horoscope and dasha period you save, and your descriptions, are copied to a Google Sheet that you own.</p>
+  return `<p>Every horoscope, dasha period and palm you save, and your descriptions, are copied to a Google Sheet that you own.</p>
     <details><summary><b>First device: set up the sheet</b></summary><ol>
       <li>Create a blank sheet at <a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a> and give it a name.</li>
       <li>In the sheet, open <b>Extensions › Apps Script</b>.</li>
@@ -473,9 +608,9 @@ function linkSteps() {
     <form class="fields" id="link"><label>Web app URL or link code<input name="code" autocomplete="off" spellcheck="false"></label><p class="bad" role="alert" id="problem"></p><button class="btn">Link sheet</button></form>`;
 }
 function linkedCard() {
-  const waiting = [...savedCharts(), ...(syncState.oldScript ? [] : [...savedPeriods(), ...Object.values(descriptions())])].filter((r) => r.dirty).length;
+  const waiting = [...savedCharts(), ...(syncState.oldScript ? [] : [...savedPeriods(), ...savedPalms(), ...Object.values(descriptions())])].filter((r) => r.dirty).length;
   const state = syncState.running ? 'Backing up…' : waiting ? `${waiting} waiting to be sent.` : syncState.last ? (syncState.oldScript ? 'Your horoscopes are backed up.' : 'Everything is backed up.') : 'Linked.';
-  const update = syncState.oldScript ? `<div class="stack" role="alert"><p class="bad">Your saved periods and descriptions are not backed up yet. The script in your sheet is an older version. To update it:</p><ol>
+  const update = syncState.oldScript ? `<div class="stack" role="alert"><p class="bad">Your palms, saved periods or descriptions are not backed up yet. The script in your sheet is an older version. To update it:</p><ol>
     <li>Copy the new script.<br><button class="btn line" data-act="copy-script">Copy script</button></li>
     <li>In your sheet, open <b>Extensions › Apps Script</b>, replace all the code with it and save.</li>
     <li>Choose <b>Deploy › Manage deployments</b>, press the pencil, set <b>Version</b> to <b>New version</b> and deploy. The address stays the same.</li>
@@ -514,14 +649,21 @@ const actions = {
     $(`.view[data-title="${title}"] .pick[data-id="${id}"]`).focus({ preventScroll: true });
   },
   open(id) { show(getChart(id)); tab = 'lagna'; location.hash = '#chart'; },
+  'palm-hand'(id) { palmHand = id; render(true).then(() => $(`[data-act="palm-hand"][data-id="${id}"]`)?.focus({ preventScroll: true })); },
+  'palm-delete'() {
+    if (!confirm(`Delete the ${palmHand.toLowerCase()} palm of ${current.name}?${settings().link ? ' It stays in your sheet, marked Deleted.' : ' There is no backup, so this cannot be undone.'}`)) return;
+    deletePalm(palmOf(palmHand));
+    render(true);
+    sync();
+  },
   period(id) {
     const p = savedPeriods().find((x) => x.id === id);
     planPeriod({ ...p, ...($('.dasha') && datesNow(p.dasha)) });
   },
   delete(id) {
     const r = getChart(id);
-    const plans = savedPeriods().filter((p) => p.chart === id).length;
-    if (!confirm(`Delete ${r.name}${plans ? ` and ${plans} saved period${plans > 1 ? 's' : ''}` : ''} from this app?${settings().link ? ' It stays in your sheet, marked Deleted.' : ' There is no backup, so this cannot be undone.'}`)) return;
+    const extra = [[savedPeriods().filter((p) => p.chart === id).length, 'saved period'], [savedPalms().filter((p) => p.chart === id).length, 'palm']].filter(([n]) => n).map(([n, what]) => `${n} ${what}${n > 1 ? 's' : ''}`);
+    if (!confirm(`Delete ${[r.name, ...extra].join(' and ')} from this app?${settings().link ? ' It stays in your sheet, marked Deleted.' : ' There is no backup, so this cannot be undone.'}`)) return;
     deleteChart(id);
     render();
     sync();
@@ -610,7 +752,7 @@ async function render(quiet) {
   const top = ['home', 'saved', 'new', 'settings'].includes(page) || !pages[page];
   document.body.dataset.page = page;
   $('#bar').innerHTML = `${top ? '' : `<button class="icon" id="back" aria-label="Back">${ICONS.back}</button>`}<h1>${esc(title)}</h1>`;
-  const place = { new: 'saved', edit: 'saved', chart: 'saved' }[page] ?? page;
+  const place = { new: 'saved', edit: 'saved', chart: 'saved', palm: 'saved' }[page] ?? page;
   $('#nav').innerHTML = [['home', 'Home', 'home'], ['saved', 'Kundli', 'kundli'], ['settings', 'Settings', 'settings']].map(([to, label, i]) => `<a href="#${to}" ${to === place ? 'aria-current="page"' : ''}>${ICONS[i]}${label}</a>`).join('');
   document.title = title === 'My Kundli' ? title : `${title} · My Kundli`;
   $('#page').innerHTML = html;
