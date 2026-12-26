@@ -4,6 +4,7 @@ import { drawChart, SHORT } from './chart-svg.js';
 import { findCities, loadCities } from './cities.js';
 import { almanac, AYANAMSAS, castChart, loadEngine, RULES } from './engine.js';
 import { ashtakavarga, bhavaOf, SIGN_LORDS, signOf, SIGNS, subLords, dashaSystems, varga, VARGAS } from './jyotish.js';
+import { BETWEEN, dialable, messageOf, readConsultation, writeConsultation } from './consult.js';
 import { matchKundlis } from './match.js';
 import { finder, OCCASIONS } from './muhurat.js';
 import { HEIGHT, LINES, MARKS, packDots, paintPalm, readMarks, readPhoto, readTraces, unpackDots, WIDTH } from './palm.js';
@@ -32,7 +33,7 @@ const TABS = [
 ];
 // Everything that can have a description. Lagna and navamsha share theirs with D-1 and D-9.
 const SAME = { 1: 'lagna', 9: 'navamsha' };
-const PANES = TABS.map(([id, label]) => [id, id === 'lagna' ? 'Lagna (D-1)' : id === 'navamsha' ? 'Navamsha (D-9)' : label]);
+const PANES = TABS.map(([id, label]) => [id, id === 'lagna' ? 'Lagna (D-1)' : id === 'navamsha' ? 'Navamsha (D-9)' : id === 'plan' ? 'Plan and consultations' : label]);
 const CHARTS = VARGAS.filter(([n]) => !SAME[n]).map(([n, name]) => [`D-${n}`, `D-${n} ${name}`]);
 // On a wide window the lagna chart always stays on the left, so it needs no tab.
 const wide = matchMedia('(min-width: 1000px)');
@@ -50,12 +51,18 @@ const setPalmFor = (person) => { palmFor = person; sessionStorage.setItem('kundl
 // The user's own kundli. Its ID is kept beside the descriptions, because those reach every linked device.
 const self = () => getChart(descriptions().self?.text);
 const setSelf = (id) => describe('self', 'Self (ID of your own kundli)', id);
+const isSelf = () => Boolean(current?.id) && current.id === self()?.id;
+// Phone numbers are kept the same way.
+const phoneOf = (r) => descriptions()[`phone:${r.id}`]?.text ?? r.phone ?? '';
+const setPhone = ({ id, name }, phone) => { if (phone !== phoneOf({ id })) describe(`phone:${id}`, `Phone of ${name}`, phone); };
+const ticked = new Set(); // consultations chosen for sending or combining
 let forSelf = false; // the kundli being entered is the user's own
 let draft = null; // a new kundli that is not finished yet: { values, zone, picked }
 let couple = null; // ids of the kundlis being matched: [bride, groom]
 const muhurat = { occasion: 'vehicle', who: ['', ''], from: '', days: 90 };
 let home = null; // the vastu check being filled in
 const show = (record) => {
+  if (record.id !== current?.id) ticked.clear();
   current = record;
   transitAt = null;
   viewedFrom.clear();
@@ -70,9 +77,10 @@ function moment(place, at) {
 }
 // Saves the chart on screen as a kundli.
 function keepCurrent() {
-  const { live, at, ...record } = current;
+  const { live, at, phone, ...record } = current;
   if (live) record.name = `Chart of ${dateText(record.date)}, ${record.time.slice(0, 5)}`;
   show(saveChart(record));
+  if (phone) setPhone(current, phone);
 }
 
 let toastTimer;
@@ -330,7 +338,7 @@ function usePlace({ label, city = label, lat, lon }) {
   render(true);
 }
 // A moment has no palms, and its transits are the chart itself.
-const tabsNow = () => TABS.filter(([id]) => !(current.live && ['plan', 'palms', 'transit'].includes(id)));
+const tabsNow = () => TABS.filter(([id]) => !(current.live && ['plan', 'palms', 'transit'].includes(id))).map(([id, label]) => [id, id === 'plan' && !isSelf() ? 'Consultations' : label]);
 function shownTab() {
   const open = tabsNow().some(([id]) => id === tab) ? tab : 'lagna';
   return wide.matches && open === 'lagna' ? 'navamsha' : open;
@@ -344,7 +352,7 @@ function chartBody(swe, s) {
       <div class="row">${saved ? cloud(saved) : '<button class="btn small" data-act="save">Save</button>'}${current.live ? '' : `<a class="btn line small" href="#edit/${encodeURIComponent(current.id ?? '')}">Edit</a>`}</div></div>
     <div class="split">${wide.matches ? `<section aria-label="Lagna">${panels.lagna(chart, s)}</section>` : ''}
       <div class="side"><div class="tabs" role="tablist">${tabsNow().filter(([id]) => !(wide.matches && id === 'lagna')).map(([id, label]) => `<button role="tab" data-act="tab" data-id="${id}" aria-selected="${id === shown}">${label}</button>`).join('')}</div>
-      <section role="tabpanel" aria-label="${TABS.find(([id]) => id === shown)[1]}" class="stack">${CHART_PANES.has(shown) ? '' : about(shown)}${panels[shown](chart, s, swe)}</section></div></div>`;
+      <section role="tabpanel" aria-label="${tabsNow().find(([id]) => id === shown)[1]}" class="stack">${CHART_PANES.has(shown) ? '' : about(shown)}${panels[shown](chart, s, swe)}</section></div></div>`;
 }
 function wireChart(swe, s) {
   const chosen = $('[role=tab][aria-selected=true]');
@@ -432,7 +440,7 @@ const panels = {
       <div class="row"><a class="btn ${palm ? 'line' : ''}" href="#palm/${palmHand}">${palm ? 'Edit' : 'Add'} ${palmHand.toLowerCase()} palm</a>${palm ? '<button class="btn line" data-act="palm-delete">Delete</button>' : ''}</div>`;
   },
   plan: () => '<div id="kept" class="stack"></div>',
-  dasha: () => '<label>Dasha system<select data-setting="dasha"></select></label><p class="muted" id="dasha-about"></p><p class="muted">Press and hold a period to keep it in Plan with a note. With a mouse, right-click it.</p><div class="dasha"></div>',
+  dasha: () => `<label>Dasha system<select data-setting="dasha"></select></label><p class="muted" id="dasha-about"></p><p class="muted">${isSelf() ? 'Press and hold a period to keep it in Plan with a note.' : 'Press and hold a period to give a consultation for it.'} With a mouse, right-click it.</p><div class="dasha"></div>`,
 };
 
 const pick = (label, act, options, chosen) => `<div class="choice" role="group" aria-label="${label}">${options.map((x) => `<button data-act="${act}" data-id="${x}" aria-pressed="${x === chosen}">${x[0].toUpperCase()}${x.slice(1)}</button>`).join('')}</div>`;
@@ -856,8 +864,86 @@ function planPeriod(period) {
   box.showModal();
 }
 
+// The consultations of the kundli on screen, with the dates of their periods as they are now.
+const consultations = () => savedPeriods().filter((p) => current.id && p.chart === current.id).map(readConsultation)
+  .map((c) => ({ ...c, parts: c.dashas.map((dasha) => ({ dasha, start: c.start, end: c.end, ...datesNow(dasha) })) }));
+const partText = (p) => `${p.dasha} (${dateText(p.start)} – ${dateText(p.end)})`;
+function consultationList() {
+  const list = consultations();
+  const phone = phoneOf(current);
+  return `<div class="row spread"><button class="btn" data-act="consult-new">Add consultation</button>${current.id && getChart(current.id) ? `<a href="#edit/${encodeURIComponent(current.id)}">${phone ? esc(phone) : 'Add phone number'}</a>` : ''}</div>
+    ${list.length ? `<p class="muted">Tick consultations to send them or combine them.</p><ul class="list given">${list.map((c) => `<li><label class="tick"><input type="checkbox" name="consultation" value="${esc(c.id)}" ${ticked.has(c.id) ? 'checked' : ''} aria-label="Choose ${esc(c.heading || c.dashas.join(', ') || dateText(c.given))}"></label>
+      <button class="open" data-act="consult-edit" data-id="${esc(c.id)}"><span class="who"><b>${esc(c.heading || c.text.split('\n')[0])}</b>${c.parts.map((p) => `<span class="muted">${esc(partText(p))}</span>`).join('')}<span class="muted">Given ${dateText(c.given)}</span>${c.heading ? `<span>${esc(c.text)}</span>` : ''}</span></button></li>`).join('')}</ul><div id="send"></div>`
+    : '<p class="muted">No consultations yet. Add one here, or press and hold a period in Dasha.</p>'}`;
+}
+// The bar for what is ticked.
+function drawSend() {
+  if (!$('#send')) return;
+  const all = consultations();
+  for (const id of ticked) if (!all.some((c) => c.id === id)) ticked.delete(id);
+  const list = all.filter((c) => ticked.has(c.id));
+  const phone = phoneOf(current);
+  const text = (bold) => encodeURIComponent(messageOf(list, dateText, bold));
+  $('#send').innerHTML = !list.length ? '' : `<p role="status">${list.length} chosen.${phone ? '' : ' No phone number is saved, so you choose whom to send to.'}</p><div class="row">
+    <a class="btn small" href="https://wa.me/${dialable(phone)}?text=${text(true)}" target="_blank" rel="noopener">WhatsApp</a><a class="btn line small" href="sms:${phone ? `+${dialable(phone)}` : ''}?body=${text(false)}">Message</a><button class="btn line small" data-act="consult-share">${window.KundliApp?.share || navigator.share ? 'Share' : 'Copy'}</button>
+    ${list.length > 1 ? '<button class="btn line small" data-act="consult-combine">Combine</button>' : ''}</div>`;
+}
+
+// Opens the box for a consultation. was: the saved record, when one is being changed.
+// combined: it is made from the ticked ones, and takes their place among the ticked.
+function consult({ was, combined, heading = '', text = '', given = today(), parts = [] }) {
+  const box = $('#plan');
+  let chosen = parts, path = [];
+  const levels = ['Mahadasha', 'Antardasha', 'Pratyantar', 'Sookshma', 'Prana'];
+  box.innerHTML = `<form method="dialog" class="stack"><h2 id="plan-title">${was ? 'Consultation' : 'New consultation'}</h2><p class="muted">For ${esc(current.name)}</p>
+    <div id="chosen"></div><details id="more"><summary>Add a time period</summary><div class="stack" id="levels"></div></details>
+    <label>Date of consultation<input type="date" name="given" required min="1600-01-01" max="2399-12-31" value="${given}"></label>
+    <label>Heading<input name="heading" required maxlength="200" autocomplete="off" value="${esc(heading)}"></label>
+    <label>Consultation<textarea name="text" rows="6" required maxlength="5000">${esc(text)}</textarea></label>
+    ${current.id && getChart(current.id) ? '' : '<p class="muted">This also saves the kundli.</p>'}
+    <div class="row"><button class="btn" value="save">Save</button><button class="btn line" value="" formnovalidate>Cancel</button>${was ? '<button class="btn line" value="remove" formnovalidate>Remove</button>' : ''}</div></form>`;
+  const draw = () => {
+    $('#chosen').innerHTML = chosen.length ? `<ul class="list">${chosen.map((p, i) => `<li><span class="who">${esc(partText(p))}</span><button type="button" class="btn line small" data-drop="${i}" aria-label="Remove ${esc(p.dasha)}">✕</button></li>`).join('')}</ul>` : '<p class="muted">No time period: this is for its date only.</p>';
+    $('#levels').innerHTML = `${levels.slice(0, path.length + 1).map((label, i) => `<label>${label}<select data-level="${i}"><option value="">${i ? `All of ${esc(path[i - 1])}` : 'Choose'}</option>${periodsIn(path.slice(0, i)).map((p) => `<option value="${esc(p.name)}" ${p.name === path[i] ? 'selected' : ''}>${esc(p.name)}, ${dateText(p.start)} – ${dateText(p.end)}</option>`).join('')}</select></label>`).join('')}
+      <div><button type="button" class="btn line small" id="add-part" ${path.length ? '' : 'disabled'}>Add this period</button></div>`;
+  };
+  draw();
+  $('#levels').onchange = ({ target: { dataset: { level }, value } }) => { path = path.slice(0, Number(level)).concat(value || []); draw(); $(`[data-level="${level}"]`).focus(); };
+  box.querySelector('form').onclick = ({ target }) => {
+    if (target.dataset.drop) { chosen = chosen.filter((_, i) => i !== Number(target.dataset.drop)); draw(); }
+    if (target.id === 'add-part') {
+      const dasha = systemPrefix + path.join(' › ');
+      if (!chosen.some((p) => p.dasha === dasha)) chosen = [...chosen, { dasha, ...datesNow(dasha) }].sort((a, b) => (a.start < b.start ? -1 : 1));
+      path = path.slice(0, -1); // the next one is often beside it
+      draw();
+    }
+  };
+  box.returnValue = '';
+  box.onclose = () => {
+    const act = box.returnValue;
+    if (!act) return;
+    const fresh = !(current.id && getChart(current.id));
+    if (act === 'remove') deletePeriod(was);
+    if (act === 'save') {
+      const fields = Object.fromEntries(new FormData(box.querySelector('form')));
+      if (fresh) keepCurrent();
+      const record = writeConsultation({ chart: current.id, name: current.name, ...fields, parts: chosen }, was);
+      if (was && was.id !== record.id) { deletePeriod(was); if (ticked.delete(was.id)) ticked.add(record.id); }
+      if (combined) { ticked.clear(); ticked.add(record.id); }
+      savePeriod(record);
+      navigator.storage?.persist?.();
+      toast(settings().link ? 'Saved in Consultations. Backing up to your sheet.' : 'Saved in Consultations on this device.');
+    }
+    if (fresh) render(true); else refreshKept();
+    sync();
+  };
+  box.showModal();
+}
+
 // Fires on a long press, a right click or the menu key.
-let datesNow = () => ({}); // set for the kundli on screen
+let datesNow = () => ({}); // set for the kundli on screen, as are the next two
+let periodsIn = () => [];
+let systemPrefix = '';
 let refreshKept = () => {};
 function onHold(box, run) {
   let timer, from, held = false;
@@ -906,22 +992,28 @@ function fillDashas(chart) {
     return { start: isoDay(p.start), end: isoDay(p.start + p.years) };
   };
   datesNow = datesOf;
+  // What is inside a period, given by the names that lead to it.
+  periodsIn = (names) => {
+    const { periods, parts } = systems[chosen];
+    return names.reduce((list, name) => parts(list.find((p) => (p.name ?? p.lord) === name)), periods).map((p) => ({ name: p.name ?? p.lord, start: isoDay(p.start), end: isoDay(p.start + p.years) }));
+  };
+  systemPrefix = chosen === 'vimshottari' ? '' : `${systems[chosen].label}: `;
   const mine = () => savedPeriods().filter((p) => current.id && p.chart === current.id).map((p) => {
     const dates = datesOf(p.dasha);
     return { ...p, ...dates, moved: Boolean(dates.start) && (dates.start !== p.start || dates.end !== p.end) };
   });
   const mark = () => {
-    const names = new Set(mine().map((p) => p.dasha));
+    const names = new Set(mine().flatMap((p) => p.dasha.split(BETWEEN)));
     document.querySelectorAll('.dasha [data-dasha]').forEach((row) => row.classList.toggle('kept', names.has(row.dataset.dasha)));
   };
   refreshKept = () => {
-    if ($('#kept')) $('#kept').innerHTML = periodList(mine());
+    if ($('#kept')) { $('#kept').innerHTML = isSelf() ? periodList(mine()) : consultationList(); drawSend(); }
     mark();
   };
   if (!$('.dasha')) { refreshKept(); return; } // the Plan tab
   $('[data-setting=dasha]').innerHTML = Object.entries(systems).map(([id, { label }]) => `<option value="${id}" ${id === chosen ? 'selected' : ''}>${label}</option>`).join('');
   $('#dasha-about').textContent = `${systems[chosen].about} Open a period for the ones inside it: antar, pratyantar, sookshma, then prana.`;
-  onHold($('.dasha'), ({ dataset: { dasha } }) => planPeriod({ id: `${current.id}:${dasha}`, chart: current.id, name: current.name, dasha, ...datesOf(dasha) }));
+  onHold($('.dasha'), ({ dataset: { dasha } }) => (!isSelf() ? consult({ parts: [{ dasha, ...datesOf(dasha) }] }) : planPeriod({ id: `${current.id}:${dasha}`, chart: current.id, name: current.name, dasha, ...datesOf(dasha) })));
   const day = (ms) => new Date(ms + current.offset * 36e5).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const clock = (ms) => new Date(ms + current.offset * 36e5).toISOString().slice(11, 16);
   const DEEPEST = 5; // maha, antar, pratyantar, sookshma, prana
@@ -948,14 +1040,14 @@ function fillDashas(chart) {
       box.append(item);
     }
   };
-  fill($('.dasha'), systems[chosen].periods, 1, chosen === 'vimshottari' ? '' : `${systems[chosen].label}: `);
+  fill($('.dasha'), systems[chosen].periods, 1, systemPrefix);
   refreshKept();
 }
 
 function birthForm(r) {
   const field = (name, body) => `<div class="field">${ICONS[name]}<div>${body}</div></div>`;
   return `<form class="fields narrow" id="birth" data-id="${esc(r.id ?? '')}" data-zone="${esc(r.zone)}" novalidate>
-    ${field('person', `<label>Name<input name="name" value="${esc(r.name)}" autocomplete="off" maxlength="100"></label>`)}
+    ${field('person', `<div class="stack"><label>Name<input name="name" value="${esc(r.name)}" autocomplete="off" maxlength="100"></label>${window.KundliApp?.pickContact || navigator.contacts?.select ? '<div><button type="button" class="btn line small" data-act="contact">Choose from contacts</button></div>' : ''}<label>Phone (optional)<input type="tel" name="phone" value="${esc(phoneOf(r))}" autocomplete="off" maxlength="30" placeholder="+91 98160 12345"></label></div>`)}
     ${field('date', `<div class="two"><label>Date of birth<input type="date" name="date" value="${esc(r.date)}" min="1600-01-01" max="2399-12-31"></label><label>Time of birth<input type="time" name="time" step="1" value="${esc(r.time)}"></label></div>`)}
     ${field('place', `<div class="stack"><label>City (optional)<input name="city" value="${esc(r.city)}" autocomplete="off" maxlength="100" placeholder="Type to search"></label><div id="cities" aria-live="polite"></div>
       <div class="two"><label>Latitude<input name="lat" value="${esc(r.lat)}" autocomplete="off" placeholder="32N5 or 32.08"></label><label>Longitude<input name="lon" value="${esc(r.lon)}" autocomplete="off" placeholder="76E16 or 76.27"></label></div>
@@ -1041,7 +1133,9 @@ function wireBirthForm(form) {
     const keep = record.id ? Boolean(getChart(record.id)) : f.save.checked || forSelf;
     if (!record.id && !forSelf) updateSettings({ saveNew: keep });
     form.dataset.done = '1';
-    show(keep ? saveChart(record) : record);
+    const phone = f.phone.value.trim();
+    show(keep ? saveChart(record) : { ...record, phone });
+    if (keep) setPhone(current, phone);
     if (!record.id && forSelf) setSelf(current.id);
     if (keep) navigator.storage?.persist?.();
     tab = 'lagna';
@@ -1136,11 +1230,33 @@ const actions = {
     const p = savedPeriods().find((x) => x.id === id);
     planPeriod({ ...p, ...datesNow(p.dasha) });
   },
+  'consult-new': () => consult({}),
+  'consult-edit'(id) { consult({ was: savedPeriods().find((p) => p.id === id), ...consultations().find((c) => c.id === id) }); },
+  'consult-combine'() {
+    const list = consultations().filter((c) => ticked.has(c.id));
+    const parts = [...new Map(list.flatMap((c) => c.parts).map((p) => [p.dasha, p])).values()].sort((a, b) => (a.start < b.start ? -1 : 1));
+    consult({ combined: true, parts, text: list.map((c) => [c.heading, c.text].filter(Boolean).join('\n')).join('\n\n') });
+  },
+  'consult-share'() {
+    const text = messageOf(consultations().filter((c) => ticked.has(c.id)), dateText);
+    if (window.KundliApp?.share) window.KundliApp.share(text);
+    else if (navigator.share) navigator.share({ text }).catch(() => {}); // closed without sharing
+    else copy(text, 'Copied. Paste it where you want to send it.');
+  },
+  // The Android app has its own way to open the contacts; browsers on Android have another.
+  async contact() {
+    const f = $('#birth').elements;
+    window.contactPicked = (name, phone) => { if (!f.name.value.trim()) f.name.value = name; f.phone.value = phone; };
+    if (window.KundliApp?.pickContact) return window.KundliApp.pickContact();
+    const [who] = await navigator.contacts.select(['name', 'tel']).catch(() => []);
+    if (who) window.contactPicked(who.name?.[0] ?? '', who.tel?.[0] ?? '');
+  },
   delete(id) {
     const r = getChart(id);
     const extra = [[savedPeriods().filter((p) => p.chart === id).length, 'saved period'], [savedPalms().filter((p) => p.chart === id).length, 'palm']].filter(([n]) => n).map(([n, what]) => `${n} ${what}${n > 1 ? 's' : ''}`);
     if (!confirm(`Delete ${[r.name, ...extra].join(' and ')} from this app?${settings().link ? ' It stays in your sheet, marked Deleted.' : ' There is no backup, so this cannot be undone.'}`)) return;
     deleteChart(id);
+    setPhone(r, '');
     render();
     sync();
   },
@@ -1291,6 +1407,11 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'description') {
     $('#describing').innerHTML = describeOptions();
     sync();
+  }
+  if (e.target.name === 'consultation') {
+    if (e.target.checked) ticked.add(e.target.value); else ticked.delete(e.target.value);
+    $('#toast').textContent = ''; // it would cover the buttons
+    drawSend();
   }
   const { setting } = e.target.dataset;
   if (!setting) return;

@@ -280,3 +280,10 @@ input[type=range] { width: 100%; height: 44px; margin: 0; }
 .times ul { display: grid; gap: 8px; margin: 0; padding-left: 18px; }
 .times h3 { margin: 6px 0 0; font-size: 1rem; }
 .times .who { border: 0; padding: 0; }
+.tick { display: grid; place-items: center; flex: none; width: 48px; height: 48px; }
+.tick input { width: 24px; height: 24px; margin: 0; }
+#send:not(:empty) { position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 3; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+#send p { margin-bottom: 8px; }
+#chosen .who { flex: 1; min-width: 0; white-space: normal; }
+@media (min-width: 1000px) { #send:not(:empty) { bottom: 12px; } }
+.given .who > .muted { white-space: normal; }

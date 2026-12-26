@@ -7,9 +7,11 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.ContactsContract.CommonDataKinds.Phone;
 import android.provider.MediaStore;
 import android.view.View;
 import android.webkit.GeolocationPermissions;
@@ -23,6 +25,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import java.io.File;
 import java.io.IOException;
+import org.json.JSONObject;
 
 /**
  * Shows the published app. Its service worker keeps a copy on the phone, so it works offline after
@@ -30,7 +33,7 @@ import java.io.IOException;
  */
 public class MainActivity extends Activity {
     private static final String HOME = "https://acupadhya.github.io/kundli/";
-    private static final int PHOTO = 1, LOCATION = 2;
+    private static final int PHOTO = 1, LOCATION = 2, CONTACT = 3;
 
     private WebView web;
     private ValueCallback<Uri[]> photo;
@@ -77,6 +80,28 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** Opens the phone's own contact list. It hands over the one number picked, so the app needs no access to the rest. */
+    @JavascriptInterface public void pickContact() {
+        runOnUiThread(() -> {
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_PICK, Phone.CONTENT_URI), CONTACT);
+            } catch (ActivityNotFoundException e) { /* no contacts app */ }
+        });
+    }
+
+    @JavascriptInterface public void share(String text) {
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+        runOnUiThread(() -> startActivity(Intent.createChooser(send, null)));
+    }
+
+    private void contactPicked(Uri uri) {
+        try (Cursor row = getContentResolver().query(uri, new String[] {Phone.DISPLAY_NAME, Phone.NUMBER}, null, null, null)) {
+            if (row == null || !row.moveToFirst()) return;
+            String name = row.isNull(0) ? "" : row.getString(0), number = row.isNull(1) ? "" : row.getString(1);
+            web.evaluateJavascript("window.contactPicked?.(" + JSONObject.quote(name) + "," + JSONObject.quote(number) + ")", null);
+        }
+    }
+
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         web.saveState(state);
@@ -92,6 +117,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == CONTACT && result == RESULT_OK && data != null && data.getData() != null) contactPicked(data.getData());
         if (request != PHOTO || photo == null) return;
         Uri[] picked = null;
         if (result == RESULT_OK) {
