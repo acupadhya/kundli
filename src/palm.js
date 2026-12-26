@@ -1,29 +1,12 @@
-// Palm drawings: a photo is reduced to its dark lines, one bit per dot, and never kept.
+// Palm drawings: a photo is reduced to the edge and creases of the hand, one bit per dot, and never kept.
+import { findHand, mapCreases } from './palm-lines.js';
+
+// Places on a drawing are in these units. Its dots are finer: 450 x 600, or 300 x 400 in the first ones saved.
 export const WIDTH = 300, HEIGHT = 400;
 export const LINES = [['Life', '#ff5252'], ['Head', '#40c4ff'], ['Heart', '#ff80ab'], ['Fate', '#ffd740'], ['Sun', '#ff9100'], ['Mercury', '#69f0ae'], ['Marriage', '#b388ff'], ['Other', '#ffffff']];
 
-// Marks dots that are darker than their surroundings by more than `step`. grey: brightness 0-255 of each dot.
-export function findLines(grey, step, width = WIDTH, height = HEIGHT) {
-  const sums = new Float64Array((width + 1) * (height + 1));
-  for (let y = 0; y < height; y++) for (let x = 0, row = 0; x < width; x++) {
-    row += grey[y * width + x];
-    sums[(y + 1) * (width + 1) + x + 1] = sums[y * (width + 1) + x + 1] + row;
-  }
-  const mean = (x, y, r) => {
-    const [l, t, e, b] = [Math.max(0, x - r), Math.max(0, y - r), Math.min(width, x + r + 1), Math.min(height, y + r + 1)];
-    const at = (px, py) => sums[py * (width + 1) + px];
-    return (at(e, b) - at(l, b) - at(e, t) + at(l, t)) / ((e - l) * (b - t));
-  };
-  const dark = grey.map((_, i) => (mean(i % width, Math.floor(i / width), 9) - mean(i % width, Math.floor(i / width), 1) > step ? 1 : 0));
-  // Specks with fewer than three dark neighbours are skin texture, not lines.
-  return dark.map((on, i) => {
-    if (!on) return 0;
-    let near = -1;
-    const x = i % width, y = Math.floor(i / width);
-    for (let v = Math.max(0, y - 1); v <= Math.min(height - 1, y + 1); v++) for (let u = Math.max(0, x - 1); u <= Math.min(width - 1, x + 1); u++) near += dark[v * width + u];
-    return near >= 3 ? 1 : 0;
-  });
-}
+// What a long press can put on a palm. The first two swell out of the hand and are drawn filled.
+export const MARKS = ['Raised area', 'Strongly raised area', 'Flat area', 'Sunken area', 'Cross', 'Star', 'Triangle', 'Square', 'Island', 'Break', 'Chain', 'Fork', 'Grille', 'Dot or mole', 'Scar', 'Other'];
 
 const through = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 
@@ -33,7 +16,7 @@ export async function packDots(dots) {
   const small = await through(bytes, new CompressionStream('deflate-raw'));
   let text = '';
   for (const b of small) text += String.fromCharCode(b);
-  return `p1:${btoa(text)}`; // at most about 20,000 characters; a sheet cell holds 50,000
+  return `p1:${btoa(text)}`; // at most about 45,000 characters; a sheet cell holds 50,000
 }
 
 // Returns null for anything that is not a drawing.
@@ -41,7 +24,7 @@ export async function unpackDots(text) {
   if (!text?.startsWith('p1:')) return null;
   try {
     const bytes = await through(Uint8Array.from(atob(text.slice(3)), (c) => c.charCodeAt(0)), new DecompressionStream('deflate-raw'));
-    return bytes.length === WIDTH * HEIGHT / 8 ? Uint8Array.from({ length: WIDTH * HEIGHT }, (_, i) => (bytes[i >> 3] >> (7 - (i & 7))) & 1) : null;
+    return [15000, 33750].includes(bytes.length) ? Uint8Array.from({ length: bytes.length * 8 }, (_, i) => (bytes[i >> 3] >> (7 - (i & 7))) & 1) : null;
   } catch {
     return null;
   }
@@ -51,6 +34,15 @@ export async function unpackDots(text) {
 export function readTraces(text) {
   try {
     return JSON.parse(text || '[]').filter((t) => Array.isArray(t) && LINES[t[0]] && t.length > 4 && t.length % 2 && t.every(Number.isFinite));
+  } catch {
+    return [];
+  }
+}
+
+// Kept in the same list: [what, x, y, radius, area, note].
+export function readMarks(text) {
+  try {
+    return JSON.parse(text || '[]').filter((m) => Array.isArray(m) && MARKS.includes(m[0]) && m.length === 6 && m.slice(1, 4).every(Number.isFinite) && m.slice(4).every((v) => typeof v === 'string'));
   } catch {
     return [];
   }
@@ -73,8 +65,8 @@ function outline(ctx, hand) {
   ctx.restore();
 }
 
-// Draws the photo, or else the line drawing, or else an empty hand; then the traced lines.
-export function paintPalm(canvas, { hand, dots, traces, photo }) {
+// Draws the photo, or else the line drawing, or else an empty hand; then the traced lines and marks.
+export function paintPalm(canvas, { hand, dots, traces, marks = [], photo }) {
   const ctx = canvas.getContext('2d');
   ctx.setTransform(canvas.width / WIDTH, 0, 0, canvas.height / HEIGHT, 0, 0);
   ctx.fillStyle = '#000';
@@ -82,7 +74,8 @@ export function paintPalm(canvas, { hand, dots, traces, photo }) {
   if (photo) ctx.drawImage(photo, 0, 0, WIDTH, HEIGHT);
   else if (dots) {
     ctx.fillStyle = '#c9c9d0';
-    dots.forEach((on, i) => { if (on) ctx.fillRect(i % WIDTH, Math.floor(i / WIDTH), 1, 1); });
+    const across = Math.sqrt(dots.length * 0.75), size = WIDTH / across;
+    dots.forEach((on, i) => { if (on) ctx.fillRect((i % across) * size, Math.floor(i / across) * size, size, size); });
   } else outline(ctx, hand);
   ctx.lineCap = ctx.lineJoin = 'round';
   ctx.lineWidth = 3.5;
@@ -93,21 +86,57 @@ export function paintPalm(canvas, { hand, dots, traces, photo }) {
     for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
     ctx.stroke();
   }
+  ctx.lineWidth = 1.5;
+  ctx.font = '600 13px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  marks.forEach(([what, x, y, r], n) => {
+    const raised = MARKS.indexOf(what);
+    ctx.strokeStyle = '#ffd740';
+    ctx.fillStyle = raised === 1 ? '#ffd74088' : '#ffd74044';
+    ctx.setLineDash(what === 'Sunken area' ? [4, 3] : []);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7);
+    if (raised < 2) ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#000c';
+    ctx.beginPath(); ctx.arc(x, y, 8.5, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillText(n + 1, x, y + 1);
+  });
 }
 
-// The middle of a photo in the shape of the drawing, and the brightness of its dots.
+// The part of a photo around the hand in the shape of the drawing, and a map of its creases.
 export async function readPhoto(file) {
   const image = await createImageBitmap(file);
-  const scale = Math.min(image.width / WIDTH, image.height / HEIGHT);
-  const crop = (w, h) => {
+  const copy = (x, y, scale, w, h) => {
     const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(image, (image.width - WIDTH * scale) / 2, (image.height - HEIGHT * scale) / 2, WIDTH * scale, HEIGHT * scale, 0, 0, w, h);
-    return [canvas, ctx];
+    ctx.drawImage(image, -x * scale, -y * scale, image.width * scale, image.height * scale);
+    return { canvas, width: w, height: h, data: ctx.getImageData(0, 0, w, h).data };
   };
-  const { data } = crop(WIDTH, HEIGHT)[1].getImageData(0, 0, WIDTH, HEIGHT);
-  const photo = crop(WIDTH * 2, HEIGHT * 2)[0];
+  const k = 480 / Math.max(image.width, image.height);
+  const small = copy(0, 0, k, Math.round(image.width * k), Math.round(image.height * k));
+  const found = findHand(small);
+  let [l, t, r, b] = [0, 0, image.width, image.height];
+  let hand = null, high = Math.min(b, (r * HEIGHT) / WIDTH);
+  if (found) {
+    const xs = [], ys = [];
+    found.forEach((on, i) => { if (on) { xs.push(i % small.width); ys.push(Math.floor(i / small.width)); } });
+    [l, r] = [xs, xs].map((all, end) => all.reduce(end ? (p, q) => Math.max(p, q) : (p, q) => Math.min(p, q)) / k);
+    [t, b] = [ys[0] / k, ys.at(-1) / k];
+    high = Math.max(b - t, ((r - l) * HEIGHT) / WIDTH) * 1.06;
+  }
+  const [x, y] = [(l + r) / 2 - (high * WIDTH) / HEIGHT / 2, (t + b) / 2 - high / 2];
+  if (found) {
+    hand = Uint8Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
+      const [u, v] = [Math.round((x + ((i % WIDTH) / HEIGHT) * high) * k), Math.round((y + (Math.floor(i / WIDTH) / HEIGHT) * high) * k)];
+      return u >= 0 && v >= 0 && u < small.width && v < small.height ? found[v * small.width + u] : 0;
+    });
+  }
+  const map = mapCreases(copy(x, y, (HEIGHT * 3) / high, WIDTH * 3, HEIGHT * 3), hand, WIDTH);
+  const photo = copy(x, y, (HEIGHT * 2) / high, WIDTH * 2, HEIGHT * 2).canvas;
   image.close();
-  return { photo, grey: Float32Array.from({ length: WIDTH * HEIGHT }, (_, i) => 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2]) };
+  return { photo, map, outlined: Boolean(hand) };
 }

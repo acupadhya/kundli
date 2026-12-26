@@ -4,7 +4,8 @@ import { drawChart, SHORT } from './chart-svg.js';
 import { findCities, loadCities } from './cities.js';
 import { AYANAMSAS, castChart, loadEngine, RULES } from './engine.js';
 import { ashtakavarga, bhavaOf, SIGN_LORDS, signOf, SIGNS, subLords, subPeriods, varga, VARGAS } from './jyotish.js';
-import { findLines, LINES, packDots, paintPalm, readPhoto, readTraces, unpackDots } from './palm.js';
+import { HEIGHT, LINES, MARKS, packDots, paintPalm, readMarks, readPhoto, readTraces, unpackDots, WIDTH } from './palm.js';
+import { drawCreases } from './palm-lines.js';
 import { deleteChart, deletePalm, deletePeriod, describe, descriptions, getChart, savedCharts, savedPalms, savedPeriods, saveChart, savePalm, savePeriod, settings, syncNow, syncState, updateSettings } from './store.js';
 import { validate } from './sync.js';
 import { formatOffset, parseCoordinate, parseOffset, stepTime, zoneOffset } from './time.js';
@@ -218,7 +219,7 @@ const panels = {
     const palm = palmOf(palmHand);
     const written = palm ? PALM_FIELDS.filter(([field]) => palm[field]) : [];
     return `<div class="choice" role="group" aria-label="Hand">${['Left', 'Right'].map((h) => `<button data-act="palm-hand" data-id="${h}" aria-pressed="${h === palmHand}">${h}</button>`).join('')}</div>
-      ${palm ? `<canvas class="palm" width="600" height="800" role="img" aria-label="Drawing of the ${palmHand.toLowerCase()} palm"></canvas>${lineKey(palm)}${facts(written.map(([field, label]) => [label, palm[field]]))}` : `<p class="muted">Nothing saved for the ${palmHand.toLowerCase()} palm yet.</p>`}
+      ${palm ? `<p class="muted">Press and hold any part of the palm to mark it, for example a raised area. With a mouse, right-click it.</p><canvas class="palm" width="900" height="1200" role="img" aria-label="Drawing of the ${palmHand.toLowerCase()} palm"></canvas><ol class="spots"></ol>${lineKey(palm)}${facts(written.map(([field, label]) => [label, palm[field]]))}` : `<p class="muted">Nothing saved for the ${palmHand.toLowerCase()} palm yet.</p>`}
       <div class="row"><a class="btn ${palm ? 'line' : ''}" href="#palm/${palmHand}">${palm ? 'Edit' : 'Add'} ${palmHand.toLowerCase()} palm</a>${palm ? '<button class="btn line" data-act="palm-delete">Delete</button>' : ''}</div>`;
   },
   dasha: () => '<div id="kept" class="stack"></div><h2 class="band">Vimshottari dasha</h2><p class="muted">Press and hold a period to save it for later. With a mouse, right-click it.</p><div class="dasha"></div>',
@@ -274,18 +275,89 @@ async function showPalm() {
   const palm = palmOf(palmHand);
   if (!palm) return;
   const canvas = $('canvas.palm');
-  paintPalm(canvas, { hand: palm.hand, dots: await unpackDots(palm.drawing), traces: readTraces(palm.lines) });
+  const [traces, marks] = [readTraces(palm.lines), readMarks(palm.lines)];
+  const dots = await unpackDots(palm.drawing);
+  wireMarks(canvas, marks, () => {
+    paintPalm(canvas, { hand: palm.hand, dots, traces, marks });
+    listMarks(marks);
+  }, () => {
+    try {
+      savePalm({ ...palm, lines: JSON.stringify([...traces, ...marks]) });
+    } catch (err) {
+      console.error(err);
+      toast('Not saved: this device has no room left for the app.');
+      return;
+    }
+    sync();
+  });
+}
+
+const AREAS = ['Mount of Jupiter (below index finger)', 'Mount of Saturn (below middle finger)', 'Mount of Sun (below ring finger)', 'Mount of Mercury (below little finger)', 'Mount of Venus (base of thumb)', 'Upper Mars', 'Lower Mars', 'Mount of Moon (outer edge, near wrist)', 'Rahu (centre of palm)', 'Ketu (above wrist)', 'Thumb', 'Index finger', 'Middle finger', 'Ring finger', 'Little finger', 'Wrist'];
+const SIZES = [[12, 'Small'], [22, 'Medium'], [36, 'Large']];
+function listMarks(marks) {
+  $('.spots').innerHTML = marks.map(([what, , , , area, note], i) => `<li><button type="button" data-mark="${i}"><b>${esc(what)}</b>${[area, note].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</button></li>`).join('');
+}
+
+// Lets marks be added and changed by a long press, a right click or their entry in the list. started: the hold is no longer a line.
+function wireMarks(canvas, marks, paint, changed = () => {}, started = () => {}) {
+  let timer, from;
+  const stop = () => clearTimeout(timer);
+  const open = (n, fresh) => {
+    if ($('#plan').open) return;
+    const [what, x, y, r, area, note] = marks[n] ?? fresh;
+    const box = $('#plan');
+    const options = (list, now) => list.map((v) => `<option ${v === now ? 'selected' : ''}>${esc(v)}</option>`).join('');
+    box.innerHTML = `<form method="dialog" class="stack"><h2 id="plan-title">${fresh ? 'Mark this place' : `Mark ${n + 1}`}</h2>
+      <label>What is here<select name="what" autofocus>${options(MARKS, what)}</select></label>
+      <label>Area (optional)<select name="area"><option value="">Not set</option>${options(AREAS, area)}</select></label>
+      <label>Size<select name="size">${SIZES.map(([size, label]) => `<option value="${size}" ${size === r ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+      <label>Note (optional)<textarea name="note" rows="3" maxlength="300">${esc(note)}</textarea></label>
+      <div class="row"><button class="btn" value="save">${fresh ? 'Add mark' : 'Save changes'}</button><button class="btn line" value="">Cancel</button>${fresh ? '' : '<button class="btn line" value="remove">Remove</button>'}</div></form>`;
+    box.returnValue = '';
+    box.onclose = () => {
+      const f = box.querySelector('form').elements;
+      if (box.returnValue === 'save') marks[fresh ? marks.length : n] = [f.what.value, x, y, Number(f.size.value), f.area.value, f.note.value.trim()];
+      else if (box.returnValue === 'remove') marks.splice(n, 1);
+      else return;
+      paint();
+      changed();
+    };
+    box.showModal();
+  };
+  const press = (e) => {
+    stop();
+    started();
+    const box = canvas.getBoundingClientRect();
+    const [x, y] = [Math.round(((from?.[0] ?? e.clientX) - box.left) / box.width * WIDTH), Math.round(((from?.[1] ?? e.clientY) - box.top) / box.height * HEIGHT)];
+    const near = marks.findIndex((m) => Math.hypot(m[1] - x, m[2] - y) < 14);
+    if (near >= 0) open(near);
+    else if (marks.length >= 40) toast('A palm can hold 40 marks. Remove one to add another.');
+    else open(-1, [MARKS[0], x, y, 22, '', '']);
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    stop();
+    if (e.button || !e.isPrimary) return;
+    from = [e.clientX, e.clientY];
+    timer = setTimeout(() => { navigator.vibrate?.(15); press(e); }, 550);
+  });
+  canvas.addEventListener('pointermove', (e) => { if (from && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 8) stop(); });
+  for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, stop);
+  canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); from = null; if (!$('#plan').open) press(e); });
+  $('.spots').onclick = (e) => { const b = e.target.closest('[data-mark]'); if (b) open(Number(b.dataset.mark)); };
+  paint();
 }
 
 function palmForm(hand) {
   const palm = palmOf(hand) ?? {};
   return `<form id="palm" class="palm-edit">
     <div class="stack"><div class="row"><label class="btn line file">Take or choose a photo<input type="file" accept="image/*" id="palm-photo"></label></div>
-      <p class="muted">Hold the phone upright and fill the picture with the palm, in even light. The app keeps only a line drawing. The photo is never saved or sent.</p>
-      <div id="photo-tools" class="stack" hidden><label>Detail<input type="range" id="palm-detail" min="1" max="14" step="0.5" value="9"></label>
+      <p class="muted">Open the hand with the fingers apart, on a plain background of another colour, in bright even light. Get the whole hand in the picture, as close as you can. The app keeps only a line drawing. The photo is never saved or sent.</p>
+      <div id="photo-tools" class="stack" hidden><label>Detail<input type="range" id="palm-detail" min="1" max="10" step="0.5" value="7"></label>
         <label class="check"><input type="checkbox" id="palm-see">Show the photo while tracing</label></div>
       <div class="pens" role="group" aria-label="Line to trace">${LINES.map(([name, colour], i) => `<button type="button" data-pen="${i}" aria-pressed="${!i}"><i style="background:${colour}"></i>${name}</button>`).join('')}</div>
-      <canvas class="palm" width="600" height="800" role="img" aria-label="Drawing of the ${hand.toLowerCase()} palm. Trace lines on it with a finger or mouse."></canvas>
+      <canvas class="palm" width="900" height="1200" role="img" aria-label="Drawing of the ${hand.toLowerCase()} palm. Trace lines on it with a finger or mouse."></canvas>
+      <p class="muted">Press and hold any part of the palm to mark it, for example a raised area. With a mouse, right-click it.</p>
+      <ol class="spots"></ol>
       <div class="row"><button class="btn line small" type="button" id="palm-undo">Undo</button><button class="btn line small" type="button" id="palm-clear">Clear drawing</button></div></div>
     <div class="stack">${PALM_FIELDS.map(([field, label]) => (field === 'shape'
       ? `<label>${label}<select name="shape">${['', 'Earth', 'Air', 'Fire', 'Water'].map((x) => `<option ${x === (palm.shape ?? '') ? 'selected' : ''} value="${x}">${x || 'Not set'}</option>`).join('')}</select></label>`
@@ -297,25 +369,29 @@ async function wirePalm(hand) {
   const form = $('#palm');
   const canvas = $('canvas.palm');
   const saved = palmOf(hand);
-  const traces = readTraces(saved?.lines);
-  let dots = null, photo = null, grey = null, pen = 0, stroke = null, changed = false;
-  const paint = () => paintPalm(canvas, { hand, dots, traces, photo: $('#palm-see').checked ? photo : null });
-  const redraw = () => { dots = findLines(grey, 15 - $('#palm-detail').value); changed = true; paint(); };
+  const traces = readTraces(saved?.lines), marks = readMarks(saved?.lines);
+  let dots = null, photo = null, map = null, pen = 0, stroke = null, changed = false;
+  const paint = () => { paintPalm(canvas, { hand, dots, traces, marks, photo: $('#palm-see').checked ? photo : null }); listMarks(marks); };
+  const redraw = () => { dots = drawCreases(map, Number($('#palm-detail').value)); changed = true; paint(); };
 
   $('#palm-photo').onchange = async (e) => {
     const [file] = e.target.files;
     e.target.value = '';
     if (!file) return;
-    if (traces.length && !confirm('Start again with this photo? The lines traced so far will be removed.')) return;
+    if ((traces.length || marks.length) && !confirm('Start again with this photo? The lines traced and places marked so far will be removed.')) return;
+    let outlined;
+    toast('Finding the lines…');
+    await new Promise((done) => { setTimeout(done, 60); }); // lets the message show first
     try {
-      ({ photo, grey } = await readPhoto(file));
+      ({ photo, map, outlined } = await readPhoto(file));
     } catch {
       toast('This picture could not be opened. Try a JPG or PNG photo.');
       return;
     }
-    traces.length = 0;
+    traces.length = marks.length = 0;
     $('#photo-tools').hidden = false;
     redraw();
+    toast(outlined ? 'Lines and hand shape found.' : 'Lines found, but not the edge of the hand. For its shape, use a plain background of another colour.');
   };
   $('#palm-detail').oninput = redraw;
   $('#palm-see').onchange = paint;
@@ -327,9 +403,9 @@ async function wirePalm(hand) {
   });
   $('#palm-undo').onclick = () => { traces.pop(); paint(); };
   $('#palm-clear').onclick = () => {
-    if (!confirm('Remove the drawing and all traced lines? Your written reading stays.')) return;
-    traces.length = 0;
-    dots = photo = grey = null;
+    if (!confirm('Remove the drawing, the traced lines and the marks? Your written reading stays.')) return;
+    traces.length = marks.length = 0;
+    dots = photo = map = null;
     changed = true;
     $('#photo-tools').hidden = true;
     $('#palm-see').checked = false;
@@ -356,7 +432,7 @@ async function wirePalm(hand) {
   canvas.onpointerup = canvas.onpointercancel = () => {
     if (stroke && stroke.length < 5) traces.splice(traces.indexOf(stroke), 1); // a tap, not a line
     stroke = null;
-    if (JSON.stringify(traces).length > 40000) { traces.pop(); toast('This drawing is full. Undo some lines to add more.'); }
+    if (JSON.stringify(traces).length > 25000) { traces.pop(); toast('This drawing is full. Undo some lines to add more.'); }
     paint();
   };
 
@@ -365,7 +441,7 @@ async function wirePalm(hand) {
     const drawing = changed ? (dots ? await packDots(dots) : '') : saved?.drawing ?? '';
     try {
       if (!current.id || !getChart(current.id)) show(saveChart(current));
-      savePalm({ ...Object.fromEntries([...new FormData(form)].filter(([field]) => field).map(([field, value]) => [field, value.trim()])), id: `${current.id}:${hand}`, chart: current.id, name: current.name, hand, drawing, lines: traces.length ? JSON.stringify(traces) : '' });
+      savePalm({ ...Object.fromEntries([...new FormData(form)].filter(([field]) => field).map(([field, value]) => [field, value.trim()])), id: `${current.id}:${hand}`, chart: current.id, name: current.name, hand, drawing, lines: traces.length + marks.length ? JSON.stringify([...traces, ...marks]) : '' });
     } catch (err) {
       console.error(err);
       toast('Not saved: this device has no room left for the app.');
@@ -379,7 +455,10 @@ async function wirePalm(hand) {
     toast(settings().link ? 'Palm saved. Backing up to your sheet.' : 'Palm saved on this device.');
   };
 
-  paint();
+  wireMarks(canvas, marks, paint, undefined, () => {
+    if (stroke) traces.splice(traces.indexOf(stroke), 1);
+    stroke = null;
+  });
   dots = await unpackDots(saved?.drawing);
   if (dots) paint();
 }

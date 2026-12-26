@@ -26,7 +26,7 @@ The same steps, with a button that copies the script, are in the app under **Set
 
 "Anyone" lets the app reach the script without a Google sign-in. The script answers only to requests that carry its private key, so keep the script and the link code to yourself.
 
-Dasha periods saved with a long press go to a tab named Periods. Palm readings go to a tab named Palms, with the hand kept as a small line drawing. The photo it is made from is never saved or sent. Your own descriptions of panes and charts, written in **Settings › Descriptions**, go to a tab named Descriptions.
+Dasha periods saved with a long press go to a tab named Periods. Palm readings go to a tab named Palms, with the hand kept as a small line drawing and any places marked on it. The photo it is made from is never saved or sent. Your own descriptions of panes and charts, written in **Settings › Descriptions**, go to a tab named Descriptions.
 
 If the app says that the script in the sheet is older, copy the script again, replace the code in Apps Script, then choose **Deploy › Manage deployments**, edit, **New version**. The address and key stay the same.
 
