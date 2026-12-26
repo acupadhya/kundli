@@ -60,3 +60,7 @@ The website is the `gh-pages` branch, which holds the contents of `dist/`. `dist
 ## Licence
 
 AGPL-3.0, as required by Swiss Ephemeris. If you host the app, offer its source as well. Places come from GeoNames (CC BY 4.0).
+
+## Android app
+
+`android/` wraps the published site as an Android app. It keeps its own data, apart from the browser's, and works offline after the first start. Publishing the site updates it too, so a new APK is needed only when `android/` changes. Build it with `bash android/build.sh` (needs `ANDROID_HOME` and a JDK). The signing key is made in `private/` the first time: keep it, because Android accepts updates only when they are signed with the same key.

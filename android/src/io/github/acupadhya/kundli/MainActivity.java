@@ -1,0 +1,142 @@
+package io.github.acupadhya.kundli;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.MediaStore;
+import android.view.View;
+import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import java.io.File;
+import java.io.IOException;
+
+/**
+ * Shows the published app. Its service worker keeps a copy on the phone, so it works offline after
+ * the first start, and publishing the site also updates this app.
+ */
+public class MainActivity extends Activity {
+    private static final String HOME = "https://acupadhya.github.io/kundli/";
+    private static final int PHOTO = 1, LOCATION = 2;
+
+    private WebView web;
+    private ValueCallback<Uri[]> photo;
+    private GeolocationPermissions.Callback location;
+    private String locationOrigin;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
+        web = new WebView(this);
+        web.setBackgroundColor(Color.BLACK);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        web.addJavascriptInterface(this, "KundliApp");
+        web.setWebViewClient(new Pages());
+        web.setWebChromeClient(new Prompts());
+        setContentView(web);
+        if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
+    }
+
+    /** The page calls this with its theme colour. */
+    @JavascriptInterface public void bars(String colour) {
+        int c = Color.parseColor(colour);
+        runOnUiThread(() -> {
+            getWindow().setStatusBarColor(c);
+            getWindow().setNavigationBarColor(c);
+            boolean light = Color.luminance(c) > 0.5;
+            getWindow().getDecorView().setSystemUiVisibility(light ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+        });
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        web.saveState(state);
+    }
+
+    @Override public void onBackPressed() {
+        web.evaluateJavascript("(() => { const d = document.querySelector('dialog[open]'); d?.close(''); return !!d; })()", (closed) -> {
+            if ("true".equals(closed)) return;
+            if (web.canGoBack()) web.goBack();
+            else moveTaskToBack(true);
+        });
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PHOTO || photo == null) return;
+        Uri[] picked = null;
+        if (result == RESULT_OK) {
+            if (data != null && data.getData() != null) picked = new Uri[] {data.getData()};
+            else if (PhotoProvider.file(this).length() > 0) picked = new Uri[] {PhotoProvider.uri(this)};
+        }
+        photo.onReceiveValue(picked);
+        photo = null;
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+        if (request != LOCATION || location == null) return;
+        location.invoke(locationOrigin, mayLocate(), false);
+        location = null;
+    }
+
+    private boolean mayLocate() {
+        return checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private class Pages extends WebViewClient {
+        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            if (request.getUrl().toString().startsWith(HOME)) return false;
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
+            } catch (ActivityNotFoundException e) { /* nothing on the phone opens this link */ }
+            return true;
+        }
+
+        @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            if (!request.isForMainFrame()) return;
+            view.loadDataWithBaseURL(null, "<meta name=viewport content='width=device-width'><body style='background:#000;color:#fff;font:18px sans-serif;padding:32px'>"
+                + "<h1 style='font-size:24px'>No connection</h1><p>My Kundli needs the internet the first time it starts. After that it works offline.</p>"
+                + "<p><a style='color:#ffc107' href='" + HOME + "'>Try again</a></p>", "text/html", "utf-8", null);
+        }
+    }
+
+    private class Prompts extends WebChromeClient {
+        @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+            if (mayLocate()) { callback.invoke(origin, true, false); return; }
+            location = callback;
+            locationOrigin = origin;
+            requestPermissions(new String[] {Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION);
+        }
+
+        @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+            if (photo != null) photo.onReceiveValue(null);
+            photo = callback;
+            Intent chooser = Intent.createChooser(params.createIntent(), "Palm photo");
+            try {
+                File file = PhotoProvider.file(MainActivity.this);
+                file.delete(); // so an old photo is never taken for a new one
+                file.createNewFile();
+                Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, PhotoProvider.uri(MainActivity.this));
+                camera.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] {camera});
+            } catch (IOException e) { /* no room for a photo: choosing one still works */ }
+            startActivityForResult(chooser, PHOTO);
+            return true;
+        }
+    }
+}
