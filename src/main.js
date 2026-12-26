@@ -875,7 +875,7 @@ function fillDashas(chart) {
   const systems = dashaSystems(chart.points);
   const chosen = settings().dasha;
   $('[data-setting=dasha]').innerHTML = Object.entries(systems).map(([id, { label }]) => `<option value="${id}" ${id === chosen ? 'selected' : ''}>${label}</option>`).join('');
-  $('#dasha-about').textContent = systems[chosen].about;
+  $('#dasha-about').textContent = `${systems[chosen].about} Open a period for the ones inside it: antar, pratyantar, sookshma, then prana.`;
   const isoDay = (years) => new Date(chart.dashaMs(years) + current.offset * 36e5).toISOString().slice(0, 10);
   // The dates of a saved period by the present birth details and settings.
   const datesOf = (dasha) => {
@@ -905,6 +905,8 @@ function fillDashas(chart) {
   };
   onHold($('.dasha'), ({ dataset: { dasha } }) => planPeriod({ id: `${current.id}:${dasha}`, chart: current.id, name: current.name, dasha, ...datesOf(dasha) }));
   const day = (ms) => new Date(ms + current.offset * 36e5).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const clock = (ms) => new Date(ms + current.offset * 36e5).toISOString().slice(11, 16);
+  const DEEPEST = 5; // maha, antar, pratyantar, sookshma, prana
   const fill = (box, periods, depth, above = '') => {
     for (const p of periods) {
       const name = p.name ?? p.lord;
@@ -912,9 +914,9 @@ function fillDashas(chart) {
       const start = chart.dashaMs(p.start);
       const end = chart.dashaMs(p.start + p.years);
       const now = start <= Date.now() && Date.now() < end;
-      const line = `<b>${name}${now ? ' <span class="pill">Now</span>' : ''}</b><span>${day(start)} – ${day(end)}</span>`;
-      const item = document.createElement(depth === 3 ? 'div' : 'details');
-      if (depth === 3) {
+      const line = `<b>${name}${now ? ' <span class="pill">Now</span>' : ''}</b><span>${depth < 4 ? `${day(start)} – ${day(end)}` : `<span>${day(start)}, ${clock(start)} –</span> <span>${day(end)}, ${clock(end)}</span>`}</span>`; // the last two are days or hours long
+      const item = document.createElement(depth === DEEPEST ? 'div' : 'details');
+      if (depth === DEEPEST) {
         item.className = `leaf ${now ? 'now' : ''}`;
         item.tabIndex = 0;
         item.dataset.dasha = path;
