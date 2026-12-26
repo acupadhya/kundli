@@ -9,13 +9,14 @@ export function standInSheet(key) {
     const cells = [];
     let max = 5; // small, to exercise adding rows
     const tab = {
-      cells, getName: () => name, getMaxRows: () => max, setFrozenRows() {},
+      cells, getName: () => name, getMaxRows: () => max, setFrozenRows() {}, setColumnWidth() {}, setColumnWidths() {}, hideColumns() {},
+      getLastColumn: () => Math.max(0, ...cells.map((row) => row?.length ?? 0)),
       getLastRow: () => cells.reduce((last, row, i) => (row?.some((c) => c !== '' && c !== undefined) ? i + 1 : last), 0),
       insertRowsAfter: (_, n) => { max += n; },
       getRange(row, column, height = 1, width = 1) {
         if (row + height - 1 > max) throw new Error('The coordinates of the range are outside the dimensions of the sheet.');
         const range = {
-          getSheet: () => tab, getRow: () => row, getNumRows: () => height, setNumberFormat: () => range,
+          getSheet: () => tab, getRow: () => row, getNumRows: () => height, setNumberFormat: () => range, setWrap: () => range, setVerticalAlignment: () => range,
           getDisplayValues: () => Array.from({ length: height }, (_, r) => Array.from({ length: width }, (_, c) => cells[row - 1 + r]?.[column - 1 + c] ?? '')),
           setValues(values) {
             values.forEach((line, r) => line.forEach((v, c) => {

@@ -1066,7 +1066,7 @@ function linkSteps() {
 function linkedCard() {
   const waiting = [...savedCharts(), ...(syncState.oldScript ? [] : [...savedPeriods(), ...savedPalms(), ...savedHomes(), ...Object.values(descriptions())])].filter((r) => r.dirty).length;
   const state = syncState.running ? 'Backing up…' : waiting ? `${waiting} waiting to be sent.` : syncState.last ? (syncState.oldScript ? 'Your horoscopes are backed up.' : 'Everything is backed up.') : 'Linked.';
-  const update = syncState.oldScript ? `<div class="stack" role="alert"><p class="bad">Your vastu checks, palms, saved periods or descriptions are not backed up yet. The script in your sheet is an older version. To update it:</p><ol>
+  const update = syncState.oldScript || syncState.noPlans ? `<div class="stack" role="alert"><p class="bad">${syncState.oldScript ? 'Your vastu checks, palms, saved periods or descriptions are not backed up yet.' : 'Your sheet cannot make the My plans tab yet.'} The script in your sheet is an older version. To update it:</p><ol>
     <li>Copy the new script.<br><button class="btn line" data-act="copy-script">Copy script</button></li>
     <li>In your sheet, open <b>Extensions › Apps Script</b>, replace all the code with it and save.</li>
     <li>Choose <b>Deploy › Manage deployments</b>, press the pencil, set <b>Version</b> to <b>New version</b> and deploy. The address stays the same.</li>
@@ -1193,7 +1193,7 @@ const actions = {
   unlink() {
     if (!confirm('Unlink the Google Sheet? Charts stay on this device and in the sheet, but new ones will not be backed up.')) return;
     updateSettings({ link: null });
-    Object.assign(syncState, { error: '', problems: [], last: '', oldScript: false });
+    Object.assign(syncState, { error: '', problems: [], last: '', oldScript: false, noPlans: false });
     render();
   },
 };

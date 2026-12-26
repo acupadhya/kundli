@@ -1,5 +1,5 @@
 /**
- * Keeps a copy of saved horoscopes, saved dasha periods, palm readings, vastu checks and your descriptions in this Google Sheet.
+ * Keeps a copy of saved horoscopes, your own plans, saved dasha periods, palm readings, vastu checks and your descriptions in this Google Sheet.
  * Anyone holding both this script's web address and the key below can read and change them. Keep both private.
  *
  * @OnlyCurrentDoc
@@ -13,6 +13,10 @@ const TABS = {
   Vastu: ['ID', 'Name', 'Kind', 'Shape', 'Main door', 'North-west', 'North', 'North-east', 'West', 'Centre', 'East', 'South-west', 'South', 'South-east', 'Score', 'Note', 'Updated', 'Status'],
   Descriptions: ['ID', 'Pane or chart', 'Description', 'Updated'],
 };
+// The user's own plans, for looking back. The app fills in the first of these; the last two are written in the sheet by hand.
+const PLANS = 'My plans';
+const PLANNED = ['ID', 'Dasha', 'Starts', 'Ends', 'My plan', 'Status'];
+const BY_HAND = ['What I did', 'How it went'];
 const ID = 0, NAME = 1;
 
 function doGet() {
@@ -26,7 +30,10 @@ function doPost(e) {
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
     try {
-      return reply({ rows: sync('Horoscopes', request.rows), periods: sync('Periods', request.periods || []), palms: palms(request), vastu: sync('Vastu', request.vastu || []), descriptions: sync('Descriptions', request.descriptions || []) });
+      const answer = { rows: sync('Horoscopes', request.rows), periods: sync('Periods', request.periods || []), palms: palms(request), vastu: sync('Vastu', request.vastu || []), descriptions: sync('Descriptions', request.descriptions || []) };
+      myPlans(answer.periods, answer.descriptions);
+      answer.plans = true;
+      return reply(answer);
     } finally {
       lock.releaseLock();
     }
@@ -39,6 +46,43 @@ function doPost(e) {
 function palms(request) {
   const known = request.knownPalms || {};
   return sync('Palms', request.palms || []).map((row) => (known[row[ID]] && known[row[ID]] === row[TABS.Palms.indexOf('Updated')] ? [row[ID]] : row));
+}
+
+// Copies the saved periods of the user's own kundli to their own tab. Rows are never removed, and what is written there by hand is never touched.
+// Columns are found by their headings, so they can be moved and more can be added.
+function myPlans(periods, descriptions) {
+  const mark = descriptions.filter((row) => row[ID] === 'self')[0];
+  const self = mark && mark[TABS.Descriptions.indexOf('Description')];
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = book.getSheetByName(PLANS);
+  if (!sheet) {
+    if (!self) return;
+    sheet = book.insertSheet(PLANS);
+    writeRows(sheet, 1, 0, [PLANNED.concat(BY_HAND)]);
+    sheet.setFrozenRows(1);
+    sheet.getRange(1, 1, sheet.getMaxRows(), PLANNED.length + BY_HAND.length).setNumberFormat('@').setWrap(true).setVerticalAlignment('top');
+    sheet.setColumnWidth(2, 200);
+    sheet.setColumnWidths(5, 1, 320);
+    sheet.setColumnWidths(7, 2, 320);
+    sheet.hideColumns(1);
+  }
+  const cells = sheet.getRange(1, 1, Math.max(1, sheet.getLastRow()), Math.max(1, sheet.getLastColumn())).getDisplayValues();
+  const place = PLANNED.map((heading) => cells[0].indexOf(heading));
+  if (place[ID] < 0) throw new Error('The "' + PLANS + '" tab has no ID heading. Put ID back above the hidden first column.');
+  const at = {};
+  cells.forEach((row, i) => { if (i && row[place[ID]]) at[row[place[ID]]] = i; });
+  let end = cells.length;
+  periods.slice().sort((a, b) => (a[3] < b[3] ? -1 : 1)).forEach((p) => {
+    const [id, , dasha, starts, ends, note, kundli, , status] = p;
+    const mine = kundli === self && status !== 'Deleted';
+    if (!mine && at[id] === undefined) return;
+    const i = at[id] === undefined ? end++ : at[id];
+    // A plan that was removed keeps its last wording, for the record.
+    const values = mine ? [id, dasha, starts, ends, note, ''] : [id, , , , , status === 'Deleted' ? 'Removed from the app' : 'Not of Self'];
+    values.forEach((value, k) => {
+      if (value !== undefined && place[k] >= 0 && clean(value) !== (cells[i] ? cells[i][place[k]] : '')) writeRows(sheet, i + 1, place[k], [[clean(value)]]);
+    });
+  });
 }
 
 // Marks rows edited by hand as newer, so the app picks them up.
