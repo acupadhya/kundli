@@ -2,8 +2,10 @@ import tzLookup from '@photostructure/tz-lookup';
 import script from '../apps-script/Code.gs?raw';
 import { drawChart, SHORT } from './chart-svg.js';
 import { findCities, loadCities } from './cities.js';
-import { AYANAMSAS, castChart, loadEngine, RULES } from './engine.js';
+import { almanac, AYANAMSAS, castChart, loadEngine, RULES } from './engine.js';
 import { ashtakavarga, bhavaOf, SIGN_LORDS, signOf, SIGNS, subLords, dashaSystems, varga, VARGAS } from './jyotish.js';
+import { matchKundlis } from './match.js';
+import { finder, OCCASIONS } from './muhurat.js';
 import { HEIGHT, LINES, MARKS, packDots, paintPalm, readMarks, readPhoto, readTraces, unpackDots, WIDTH } from './palm.js';
 import { drawCreases } from './palm-lines.js';
 import { deleteChart, deleteHome, deletePalm, deletePeriod, describe, descriptions, getChart, savedCharts, savedHomes, savedPalms, savedPeriods, saveChart, saveHome, savePalm, savePeriod, settings, syncNow, syncState, updateSettings } from './store.js';
@@ -18,6 +20,7 @@ const ICONS = {
   home: icon('M3 11 12 4l9 7M5 10v10h14V10M10 20v-6h4v6'), kundli: icon('M4 4h16v16H4zM12 4l8 8-8 8-8-8z'),
   settings: icon('M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4'), back: icon('M15 5l-7 7 7 7'), edit: icon('M4 20h4L19 9l-4-4L4 16z'), add: icon('M12 5v14M5 12h14'),
   palm: icon('M7 13V6.500a1.500 1.500 0 0 1 3 0V11V4.500a1.500 1.500 0 0 1 3 0V11V6a1.500 1.500 0 0 1 3 0v6V9.500a1.500 1.500 0 0 1 3 0V14c0 4-2.500 7-6.500 7-3.500 0-5-2-6.500-4.500L4 13.500c-.7-1.600 1.300-2.700 2.300-1.300z'), vastu: icon('M4 4h16v16H4zM4 12h7M11 4v5M11 12v8M15 12h5'),
+  match: icon('M9 7a5 5 0 1 0 0 10A5 5 0 0 0 9 7M15 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10'), muhurat: icon('M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4'),
   search: icon('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16 16l5 5'),
   person: icon('M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 20c1-4 4-5 8-5s7 1 8 5'), date: icon('M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'), place: icon('M12 21c5-6 7-9 7-12a7 7 0 0 0-14 0c0 3 2 6 7 12M12 7v4'),
   gender: icon('M9 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 10l7-7M14 3h5v5M9 17v4M7 19h4'), clock: icon('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2'),
@@ -44,6 +47,8 @@ let transitAt = null; // null follows the clock
 let transitUnit = 'day';
 let palmFor = JSON.parse(sessionStorage.getItem('kundli.palmFor')); // whose palms: { id, name, from: 'chart' or 'hands' }
 const setPalmFor = (person) => { palmFor = person; sessionStorage.setItem('kundli.palmFor', JSON.stringify(person)); };
+let couple = null; // ids of the kundlis being matched: [bride, groom]
+const muhurat = { occasion: 'vehicle', who: ['', ''], from: '', days: 90 };
 let home = null; // the vastu check being filled in
 const show = (record) => {
   current = record;
@@ -98,7 +103,7 @@ const pages = {
     const charts = savedCharts();
     return ['My Kundli', `${syncNotice()}
       <a class="hero" href="#new"><span><b>New kundli</b><span>Lagna, navamsha, dasha, panchang and more</span></span><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M4 4H96V96H4ZL96 96M96 4L4 96M50 4L96 50L50 96L4 50Z"/></svg></a>
-      <nav class="tiles" aria-label="Shortcuts"><a href="#saved">${ICONS.kundli}Open kundli</a><button data-act="now">${ICONS.clock}Chart for now</button><a href="#palmistry">${ICONS.palm}Palmistry</a><a href="#vastu">${ICONS.vastu}Vastu</a></nav>
+      <nav class="tiles" aria-label="Shortcuts"><a href="#saved">${ICONS.kundli}Open kundli</a><button data-act="now">${ICONS.clock}Chart for now</button><a href="#match">${ICONS.match}Match kundlis</a><a href="#muhurat">${ICONS.muhurat}Muhurat</a><a href="#palmistry">${ICONS.palm}Palmistry</a><a href="#vastu">${ICONS.vastu}Vastu</a></nav>
       <div id="kept" class="stack">${periodList()}</div>
       ${charts.length ? `<div class="row spread"><h2 class="muted">Recent kundlis</h2><a href="#saved">View all ${charts.length}</a></div>${chartList(charts.slice(0, 6))}` : '<p class="muted">Kundlis you save appear here.</p>'}`];
   },
@@ -168,6 +173,33 @@ const pages = {
     return [name, `<div class="stack narrow">${about('palms')}${panels.palms()}${known ? `<div><button class="btn line" data-act="open" data-id="${esc(id)}">Open kundli</button></div>` : ''}</div>`, showPalm];
   },
 
+  match() {
+    const charts = savedCharts();
+    if (charts.length < 2) return ['Match kundlis', '<div class="box stack"><h2>Save both kundlis first</h2><p class="muted">Matching compares two saved kundlis, the bride\'s and the groom\'s.</p><div><a class="btn" href="#new">New kundli</a></div></div>'];
+    const of = (gender, not) => (charts.find((c) => c.gender === gender && c.id !== not) ?? charts.find((c) => c.id !== not)).id;
+    if (!couple?.every(getChart)) { const bride = of('Female'); couple = [bride, of('Male', bride)]; }
+    const pick = (label, i) => `<label>${label}<select name="${i}">${charts.map((c) => `<option value="${esc(c.id)}" ${c.id === couple[i] ? 'selected' : ''}>${esc(c.name)}, ${dateText(c.date)}</option>`).join('')}</select></label>`;
+    return ['Match kundlis', `<form id="couple" class="stack narrow">${pick('Bride', 0)}${pick('Groom', 1)}</form><div id="matched" class="stack narrow" aria-live="polite"></div>`, () => {
+      const form = $('#couple');
+      form.onchange = () => { couple = [form.elements[0].value, form.elements[1].value]; showMatch(); };
+      form.onsubmit = (e) => e.preventDefault();
+      showMatch();
+    }];
+  },
+
+  muhurat() {
+    const charts = savedCharts();
+    const place = herePlace();
+    muhurat.from ||= today();
+    const option = (value, label, chosen) => `<option value="${esc(value)}" ${String(value) === String(chosen) ? 'selected' : ''}>${esc(label)}</option>`;
+    const who = (i) => `<label id="who-${i}"><span></span><select name="who${i}">${option('', 'Not used', muhurat.who[i])}${charts.map((c) => option(c.id, `${c.name}, ${dateText(c.date)}`, muhurat.who[i])).join('')}</select></label>`;
+    return ['Muhurat', `<form id="muhurat" class="stack narrow"><label>For<select name="occasion">${Object.entries(OCCASIONS).map(([id, { label }]) => option(id, label, muhurat.occasion)).join('')}</select></label>
+        ${who(0)}${who(1)}<p class="muted">With a kundli, the Moon is also checked against that person's birth star and Moon sign.</p>
+        <div class="two"><label>From<input type="date" name="from" required value="${muhurat.from}"></label><label>Look through<select name="days">${[[30, '30 days'], [90, '3 months'], [180, '6 months'], [365, '1 year']].map(([n, label]) => option(n, label, muhurat.days)).join('')}</select></label></div>
+        <details id="where"><summary>${esc(place.city || placeText(place))} (change place)</summary><div class="stack"><label>City<input id="city" autocomplete="off" maxlength="100" placeholder="Type to search"></label><div id="cities" aria-live="polite"></div></div></details>
+        <div><button class="btn">Find muhurat</button></div></form><div id="times" class="stack narrow" aria-live="polite"></div>`, wireMuhurat];
+  },
+
   vastu() {
     const homes = savedHomes();
     return ['Vastu', `${syncNotice()}<div><a class="btn" href="#flat/new">Check a home</a></div>
@@ -202,6 +234,82 @@ const pages = {
     }];
   },
 };
+const herePlace = () => settings().place ?? savedCharts()[0] ?? { city: 'New Delhi, Delhi, India', lat: 28.6358, lon: 77.2245 };
+
+async function showMatch() {
+  const [bride, groom] = couple.map(getChart);
+  const box = $('#matched');
+  if (bride.id === groom.id) { box.innerHTML = '<p class="muted">Choose two different kundlis.</p>'; return; }
+  const swe = await loadEngine();
+  const m = matchKundlis(...[bride, groom].map((c) => castChart(swe, c, settings()).points));
+  const n = (x) => String(x).replace('.5', '½').replace(/^0½/, '½');
+  const mars = m.manglik.map((x) => (x.is ? `Manglik: Mars is in house ${x.from.map(([from, house]) => `${house} from the ${from}`).join(' and ')}. ${x.eased}` : 'Not Manglik.'));
+  const [a, b] = m.manglik;
+  const good = m.kootas.filter((k) => k.points >= k.max * 0.75), poor = m.kootas.filter((k) => k.points < k.max * 0.4);
+  const names = (list) => list.map((k) => k.name).join(', ');
+  box.innerHTML = `<div class="band row spread"><b>${m.verdict}</b><b>${n(m.total)} of 36</b></div>
+    <p>${m.total < 18 ? 'The score is under 18, the usual minimum.' : 'The score is at or above 18, the usual minimum.'} ${good.length ? `Strong in ${names(good)}.` : ''} ${poor.length ? `Weak in ${names(poor)}.` : ''} ${m.concerns.length ? `<b>Look into this first: ${m.concerns.join('; ')}.</b>` : ''}</p>
+    ${facts([[esc(bride.name), m.stars[0]], [esc(groom.name), m.stars[1]]])}
+    <h2>The eight kootas</h2><ul class="findings">${m.kootas.map((k) => `<li class="box"><div class="row spread"><b>${k.name}</b><b>${n(k.points)} of ${k.max}</b></div><span>${k.bride} and ${k.groom}</span><span class="muted">${k.about}</span>${k.note ? `<span>${k.note}</span>` : ''}</li>`).join('')}</ul>
+    <h2>Manglik</h2><div class="box stack"><p><b>${esc(bride.name)}</b>: ${mars[0]}</p><p><b>${esc(groom.name)}</b>: ${mars[1]}</p>
+      <p class="muted">${a.is && b.is ? 'Both are Manglik, which is held to balance out.' : !a.is && !b.is ? 'Neither is Manglik, so there is nothing to balance.' : a.eased || b.eased ? 'Only one is Manglik, but in an eased form.' : 'Only one is Manglik. Many families ask an astrologer about this before going ahead.'} Mars is counted in houses 1, 4, 7, 8 and 12 from the lagna and the Moon; some also count the 2nd.</p></div>
+    <div><button class="btn line" data-act="wedding">Find a wedding muhurat for them</button></div>
+    <p class="muted">Based on the Moon at birth, so both birth times should be right. Schools and programs differ by a point or two, mostly in Vashya and Gana. This is tradition, not a measure of how two people will get on.</p>`;
+}
+
+function wireMuhurat() {
+  const form = $('#muhurat'), f = form.elements;
+  const people = () => {
+    const { two } = OCCASIONS[f.occasion.value];
+    $('#who-0 span').textContent = two ? 'Bride' : 'For whom (optional)';
+    $('#who-1 span').textContent = 'Groom';
+    $('#who-1').hidden = !two;
+  };
+  const keep = () => { Object.assign(muhurat, { occasion: f.occasion.value, who: [f.who0.value, f.who1.value], from: f.from.value, days: Number(f.days.value) }); };
+  form.onchange = () => { people(); keep(); $('#times').replaceChildren(); };
+  form.onsubmit = (e) => { e.preventDefault(); keep(); findMuhurat(); };
+  wireCities($('#city'), $('#cities'), ({ label, city = label, lat, lon }) => { keep(); updateSettings({ place: { city: city ?? '', lat, lon } }); render(true); });
+  people();
+}
+
+async function findMuhurat() {
+  const { occasion, who, from, days } = muhurat;
+  const rule = OCCASIONS[occasion], place = herePlace(), s = settings(), box = $('#times');
+  box.innerHTML = '<p class="muted">Looking…</p>';
+  const swe = await loadEngine();
+  await new Promise((done) => { setTimeout(done, 20); }); // lets that line be drawn
+  const chosen = [...new Set(rule.two ? who : who.slice(0, 1))].map(getChart).filter(Boolean);
+  const people = chosen.map((c) => ({ name: c.name, moon: castChart(swe, c, s).points.find((p) => p.name === 'Moon').lon }));
+  const zone = tzLookup(place.lat, place.lon);
+  const day = finder(almanac(swe, place, s), occasion, people);
+  const found = [], out = [];
+  for (let i = 0; i < days; i++) {
+    const utc = Date.parse(`${from}T00:00:00Z`) + i * 864e5;
+    const { windows, why } = day(utc - offsetAt(zone, utc) * 36e5, new Date(utc).getUTCDay());
+    const [best] = windows.filter((w) => w.end > Date.now());
+    if (best) found.push({ ...best, day: new Date(utc).toISOString().slice(0, 10) }); else if (!windows.length) out.push([new Date(utc).toISOString().slice(0, 10), why]);
+  }
+  if (!box.isConnected) return;
+  const local = (ms) => { const { date, time } = nowIn(offsetAt(zone, ms), ms); return [date, time.slice(0, 5)]; };
+  const date = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const span = (w) => { const [a, x] = local(w.start), [b, y] = local(w.end); return [date(a), `${x} – ${y}${a === b ? '' : ' next day'}`]; };
+  const point = (r) => `<li><b>${esc(r.what)}.</b> <span class="muted">${esc(r.text)}</span></li>`;
+  const card = (w, i) => {
+    const early = local(w.start)[0] !== w.day; // after midnight
+    const [d, t] = span(w), good = w.reasons.filter((r) => r.good), bad = w.reasons.filter((r) => !r.good);
+    return `<li class="box"><details ${i ? '' : 'open'}><summary><span class="who"><b>${d}</b><span>${t}</span></span><span class="pill">${w.rating}, ${w.score}%</span></summary>
+      <div class="stack">${early ? `<p>This is the night after ${date(w.day)}. A Vedic day runs from sunrise to sunrise, so it still counts as that weekday.</p>` : ''}<h3>Why this is a good time</h3><ul>${good.map(point).join('')}</ul>${bad.length ? `<h3>Keep in mind</h3><ul>${bad.map(point).join('')}</ul>` : ''}
+      <p class="muted">${early ? date(w.day) : 'That day'}: ${w.barred.map(([name, a, b]) => `${name} ${local(a)[1]} – ${local(b)[1]}`).join(', ')}.</p></div></details></li>`;
+  };
+  const top = [...found].sort((a, b) => b.score - a.score || a.start - b.start).slice(0, 10);
+  box.innerHTML = `<h2>${found.length ? `${found.length} good ${found.length > 1 ? 'days' : 'day'}, best first` : 'No good time in these days'}</h2>
+    ${found.length ? '' : '<p>Look through a longer time, or start later. The list below says what ruled out each day.</p>'}
+    <ul class="findings times">${top.map(card).join('')}</ul>
+    ${found.length > top.length ? `<details class="box"><summary>All ${found.length} by date</summary>${facts(found.map((w) => { const [d, t] = span(w); return [d, `${t}\n${w.rating}, ${w.score}%`]; }))}</details>` : ''}
+    ${out.length ? `<details class="box"><summary>${out.length} days left out, and why</summary>${facts(out.map(([d, why]) => [date(d), why]))}</details>` : ''}
+    <p class="muted">Times are for ${esc(place.city || placeText(place))}. ${rule.night ? 'The search covers day and night.' : 'The search covers sunrise to sunset.'} It follows common North Indian rules; almanacs and families differ, and a festival or local custom is not known to it. For a wedding or a new home, confirm the time with your priest.</p>`;
+}
+
 function usePlace({ label, city = label, lat, lon }) {
   const place = { city: city ?? '', lat, lon };
   updateSettings({ place });
@@ -1014,7 +1122,7 @@ const actions = {
   },
   // Uses the place chosen on that page, or that of the newest kundli, or New Delhi to begin with.
   now() {
-    show(moment(settings().place ?? savedCharts()[0] ?? { city: 'New Delhi, Delhi, India', lat: 28.6358, lon: 77.2245 }, null));
+    show(moment(herePlace(), null));
     tab = 'lagna';
     location.hash = '#chart';
   },
@@ -1025,6 +1133,10 @@ const actions = {
       usePlace({ lat: Number(coords.latitude.toFixed(4)), lon: Number(coords.longitude.toFixed(4)) });
       toast('Using your location. It stays on this device.');
     }, () => toast('Your location was not available. Search for your city.'), { timeout: 45000, maximumAge: 6e5 });
+  },
+  wedding() {
+    Object.assign(muhurat, { occasion: 'marriage', who: [...couple], days: 365 });
+    location.hash = '#muhurat';
   },
   zone: (id) => pickRooms(id),
   door: (id) => pickDoor(id),
@@ -1089,10 +1201,10 @@ async function render(quiet) {
     [title, html] = ['Something went wrong', `<section class="box stack" role="alert"><p class="bad">${esc(err.message)}</p><div><button class="btn" onclick="location.reload()">Reload</button></div></section>`];
   }
   if (mine !== drawing) return;
-  const top = ['home', 'saved', 'new', 'settings', 'palmistry', 'vastu'].includes(page) || !pages[page];
+  const top = ['home', 'saved', 'new', 'settings', 'palmistry', 'vastu', 'match', 'muhurat'].includes(page) || !pages[page];
   document.body.dataset.page = page;
   $('#bar').innerHTML = `${top ? '' : `<button class="icon" id="back" aria-label="Back">${ICONS.back}</button>`}<h1>${esc(title)}</h1>`;
-  const place = { new: 'saved', edit: 'saved', chart: current?.live ? 'home' : 'saved', palm: palmFor?.from === 'chart' ? 'saved' : 'home', palmistry: 'home', hands: 'home', vastu: 'home', flat: 'home' }[page] ?? page;
+  const place = { new: 'saved', edit: 'saved', chart: current?.live ? 'home' : 'saved', palm: palmFor?.from === 'chart' ? 'saved' : 'home', palmistry: 'home', match: 'home', muhurat: 'home', hands: 'home', vastu: 'home', flat: 'home' }[page] ?? page;
   $('#nav').innerHTML = [['home', 'Home', 'home'], ['saved', 'Kundli', 'kundli'], ['settings', 'Settings', 'settings']].map(([to, label, i]) => `<a href="#${to}" ${to === place ? 'aria-current="page"' : ''}>${ICONS[i]}${label}</a>`).join('');
   document.title = title === 'My Kundli' ? title : `${title} · My Kundli`;
   $('#page').innerHTML = html;

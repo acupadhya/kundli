@@ -80,3 +80,21 @@ export function castChart(swe, birth, { rules = 'jhora', ayanamsa = RULES[rules]
     panchanga: { ...panchangaLimbs(sun.lon, moon.lon), nakshatra: [moon.nakshatra.name, 1 - moon.nakshatra.elapsed], vara, sunrise: sunrise && jdToMs(sunrise), sunset: sunset && jdToMs(sunset) },
   };
 }
+
+// The sky over a place at any moment, for finding muhurats.
+export function almanac(swe, { lat, lon }, { rules, ayanamsa }) {
+  swe.set_sid_mode(AYANAMSAS[ayanamsa][1], 0, 0);
+  const ids = Object.fromEntries(BODIES);
+  const place = (name, ms) => swe.calc_ut(msToJd(ms), ids[name], POSITION);
+  const longitude = (name, ms) => (name === 'Ketu' ? norm(place('Rahu', ms)[0] + 180) : place(name, ms)[0]);
+  const event = (kind) => (midnight) => {
+    const jd = msToJd(midnight);
+    const t = swe.rise_trans(jd, 0, '', SWIEPH, kind | RULES[rules].sunrise, [lon, lat, 0], 0, 0)?.[0];
+    return t && t < jd + 1 ? jdToMs(t) : null;
+  };
+  return {
+    lon: longitude, sunrise: event(RISE), sunset: event(SET),
+    lagna: (ms) => swe.houses_ex(msToJd(ms), SIDEREAL, lat, lon, 'W').ascmc[0],
+    combust: (name, ms) => { const [at, , , speed] = place(name, ms); return states({ name, lon: at, retrograde: speed < 0 }, longitude('Sun', ms)).combust; },
+  };
+}
