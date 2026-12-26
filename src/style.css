@@ -213,5 +213,6 @@ input[type=range] { width: 100%; height: 44px; margin: 0; }
 .pens i, .legend i { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border: 1px solid var(--muted); border-radius: 50%; }
 @media (min-width: 800px) { .palm-edit { grid-template-columns: minmax(0, 420px) minmax(0, 460px); gap: 40px; } }
 [hidden] { display: none !important; }
-[data-theme=knight] :is(#nav a[aria-current], .cloud) { color: var(--fill); }
+[data-theme=knight] :is(#nav a[aria-current], .cloud:not(.off)) { color: var(--fill); }
+[data-theme=knight] .cloud.ok path { fill: var(--fill); }
 [data-theme=knight] .kundli .la { fill: var(--fill); }
