@@ -27,7 +27,7 @@ const ICONS = {
   cloud: icon('M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.500 4.300 4.300 0 0 0 7 18'), more: icon('M12 5v.01M12 12v.01M12 19v.01'),
 };
 const TABS = [
-  ['lagna', 'Lagna'], ['navamsha', 'Navamsha'], ['dasha', 'Dasha'], ['planets', 'Planets'], ['details', 'Birth details'], ['palms', 'Palms'], ['panchang', 'Panchang'], ['moon', 'Moon'],
+  ['lagna', 'Lagna'], ['navamsha', 'Navamsha'], ['dasha', 'Dasha'], ['plan', 'Plan'], ['planets', 'Planets'], ['details', 'Birth details'], ['palms', 'Palms'], ['panchang', 'Panchang'], ['moon', 'Moon'],
   ['chalit', 'Chalit'], ['chalit-table', 'Chalit table'], ['sub', 'Planets-sub'], ['ashtakvarga', 'Ashtakvarga'], ['karakamsha', 'Karakamsha'], ['swamsa', 'Swamsa'], ['transit', 'Transit'], ['shodashvarga', 'Shodashvarga'],
 ];
 // Everything that can have a description. Lagna and navamsha share theirs with D-1 and D-9.
@@ -47,6 +47,10 @@ let transitAt = null; // null follows the clock
 let transitUnit = 'day';
 let palmFor = JSON.parse(sessionStorage.getItem('kundli.palmFor')); // whose palms: { id, name, from: 'chart' or 'hands' }
 const setPalmFor = (person) => { palmFor = person; sessionStorage.setItem('kundli.palmFor', JSON.stringify(person)); };
+// The user's own kundli. Its ID is kept beside the descriptions, because those reach every linked device.
+const self = () => getChart(descriptions().self?.text);
+const setSelf = (id) => describe('self', 'Self (ID of your own kundli)', id);
+let forSelf = false; // the kundli being entered is the user's own
 let draft = null; // a new kundli that is not finished yet: { values, zone, picked }
 let couple = null; // ids of the kundlis being matched: [bride, groom]
 const muhurat = { occasion: 'vehicle', who: ['', ''], from: '', days: 90 };
@@ -93,8 +97,8 @@ const degrees = (lon, within = 30) => {
 const cloudState = (r) => (!settings().link ? ['off', 'On this device only'] : r.dirty ? ['wait', 'Waiting to back up'] : ['ok', 'Backed up']);
 const cloud = (r) => { const [state, label] = cloudState(r); return `<span class="cloud ${state}" role="img" aria-label="${label}" title="${label}">${ICONS.cloud}</span>`; };
 const chartList = (charts) => `<ul class="list">${charts.map((r) => `<li>
-  <button class="open" data-act="open" data-id="${esc(r.id)}"><span class="face ${esc(r.gender.toLowerCase())}" aria-hidden="true">${esc([...r.name][0].toUpperCase())}</span><span class="who"><b>${esc(r.name)} ${cloud(r)}</b><span class="muted">${dateText(r.date)}, ${r.time}${r.city ? `, ${esc(r.city)}` : ''}</span></span></button>
-  <details class="menu"><summary class="icon" aria-label="More for ${esc(r.name)}">${ICONS.more}</summary><div><a href="#edit/${encodeURIComponent(r.id)}">Edit</a><button data-act="delete" data-id="${esc(r.id)}">Delete</button></div></details></li>`).join('')}</ul>`;
+  <button class="open" data-act="open" data-id="${esc(r.id)}"><span class="face ${esc(r.gender.toLowerCase())}" aria-hidden="true">${esc([...r.name][0].toUpperCase())}</span><span class="who"><b>${esc(r.name)}${r.id === self()?.id ? ' <span class="pill">Self</span>' : ''} ${cloud(r)}</b><span class="muted">${dateText(r.date)}, ${r.time}${r.city ? `, ${esc(r.city)}` : ''}</span></span></button>
+  <details class="menu"><summary class="icon" aria-label="More for ${esc(r.name)}">${ICONS.more}</summary><div><a href="#edit/${encodeURIComponent(r.id)}">Edit</a>${r.id === self()?.id ? '' : `<button data-act="self-is" data-id="${esc(r.id)}">Set as Self</button>`}<button data-act="delete" data-id="${esc(r.id)}">Delete</button></div></details></li>`).join('')}</ul>`;
 
 const syncNotice = () => (syncState.error || syncState.problems.length ? `<div class="box stack" role="alert"><h2>Google Sheet backup needs attention</h2>${[syncState.error, ...syncState.problems].filter(Boolean).map((t) => `<p class="bad">${esc(t)}</p>`).join('')}<div><button class="btn line" data-act="sync">Try again</button></div></div>` : '');
 const kundliTabs = (page) => `<nav class="tabs even" aria-label="Kundli">${[['saved', 'Open kundli'], ['new', 'New kundli']].map(([to, label]) => `<a href="#${to}" ${to === page ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
@@ -105,8 +109,15 @@ const pages = {
     return ['My Kundli', `${syncNotice()}
       <a class="hero" href="#new"><span><b>New kundli</b><span>Lagna, navamsha, dasha, panchang and more</span></span><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M4 4H96V96H4ZL96 96M96 4L4 96M50 4L96 50L50 96L4 50Z"/></svg></a>
       <nav class="tiles" aria-label="Shortcuts"><a href="#saved">${ICONS.kundli}Open kundli</a><button data-act="now">${ICONS.clock}Chart for now</button><a href="#match">${ICONS.match}Match kundlis</a><a href="#muhurat">${ICONS.muhurat}Muhurat</a><a href="#palmistry">${ICONS.palm}Palmistry</a><a href="#vastu">${ICONS.vastu}Vastu</a></nav>
-      <div id="kept" class="stack">${periodList()}</div>
       ${charts.length ? `<div class="row spread"><h2 class="muted">Recent kundlis</h2><a href="#saved">View all ${charts.length}</a></div>${chartList(charts.slice(0, 6))}` : '<p class="muted">Kundlis you save appear here.</p>'}`];
+  },
+
+  // Shown until the user has said which kundli is their own.
+  self() {
+    const charts = savedCharts();
+    return ['Self', `<div class="stack narrow"><p>Which kundli is yours? It will then open from Self in the menu at any time.</p>
+      <div><button class="btn" data-act="self-new">Make my kundli</button></div>
+      ${charts.length ? `<h2 class="muted">Or choose a saved one</h2><ul class="list">${charts.map((c) => `<li><button class="open" data-act="self-is" data-id="${esc(c.id)}"><span class="who"><b>${esc(c.name)}</b><span class="muted">${dateText(c.date)}, ${c.time}</span></span></button></li>`).join('')}</ul>` : ''}</div>`];
   },
 
   saved() {
@@ -319,7 +330,7 @@ function usePlace({ label, city = label, lat, lon }) {
   render(true);
 }
 // A moment has no palms, and its transits are the chart itself.
-const tabsNow = () => TABS.filter(([id]) => !(current.live && ['palms', 'transit'].includes(id)));
+const tabsNow = () => TABS.filter(([id]) => !(current.live && ['plan', 'palms', 'transit'].includes(id)));
 function shownTab() {
   const open = tabsNow().some(([id]) => id === tab) ? tab : 'lagna';
   return wide.matches && open === 'lagna' ? 'navamsha' : open;
@@ -340,9 +351,9 @@ function wireChart(swe, s) {
   chosen.parentElement.scrollLeft = chosen.offsetLeft - (chosen.parentElement.clientWidth - chosen.offsetWidth) / 2;
   const shown = shownTab();
   if (shown === 'palms') showPalm();
-  if (!['dasha', 'transit'].includes(shown)) return;
+  if (!['dasha', 'plan', 'transit'].includes(shown)) return;
   const chart = castChart(swe, current, s);
-  if (shown === 'dasha') fillDashas(chart); else wireTransit(chart, s, swe);
+  if (shown === 'transit') wireTransit(chart, s, swe); else fillDashas(chart);
 }
 const missing = () => ['Not found', '<section class="box stack"><h2>This kundli is not on this device</h2><div><a class="btn" href="#saved">Saved horoscopes</a></div></section>'];
 
@@ -420,7 +431,8 @@ const panels = {
       ${palm ? `<p class="muted">Press and hold any part of the palm to mark it, for example a raised area. With a mouse, right-click it.</p><canvas class="palm" width="900" height="1200" role="img" aria-label="Drawing of the ${palmHand.toLowerCase()} palm"></canvas><ol class="spots"></ol>${lineKey(palm)}${facts(written.map(([field, label]) => [label, palm[field]]))}` : `<p class="muted">Nothing saved for the ${palmHand.toLowerCase()} palm yet.</p>`}
       <div class="row"><a class="btn ${palm ? 'line' : ''}" href="#palm/${palmHand}">${palm ? 'Edit' : 'Add'} ${palmHand.toLowerCase()} palm</a>${palm ? '<button class="btn line" data-act="palm-delete">Delete</button>' : ''}</div>`;
   },
-  dasha: () => '<div id="kept" class="stack"></div><label>Dasha system<select data-setting="dasha"></select></label><p class="muted" id="dasha-about"></p><p class="muted">Press and hold a period to save it for later. With a mouse, right-click it.</p><div class="dasha"></div>',
+  plan: () => '<div id="kept" class="stack"></div>',
+  dasha: () => '<label>Dasha system<select data-setting="dasha"></select></label><p class="muted" id="dasha-about"></p><p class="muted">Press and hold a period to keep it in Plan with a note. With a mouse, right-click it.</p><div class="dasha"></div>',
 };
 
 const pick = (label, act, options, chosen) => `<div class="choice" role="group" aria-label="${label}">${options.map((x) => `<button data-act="${act}" data-id="${x}" aria-pressed="${x === chosen}">${x[0].toUpperCase()}${x.slice(1)}</button>`).join('')}</div>`;
@@ -675,7 +687,7 @@ async function wirePalm(hand) {
 }
 
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
-// Saved periods, of every kundli or of the given ones; those that are over come last, folded.
+// Saved periods of one kundli; those that are over come last.
 function homeForm() {
   const options = (list, now, none) => `${none ? `<option value="">${none}</option>` : ''}${list.map((v) => `<option ${v === now ? 'selected' : ''}>${esc(v)}</option>`).join('')}`;
   const door = readDoor(readDoors(home).main);
@@ -800,12 +812,12 @@ async function readCompass() {
   setTimeout(() => { if (!found) { removeEventListener(type, turn); out.textContent = none; } }, 2500);
 }
 
-function periodList(periods = savedPeriods()) {
-  if (!periods.length) return '';
-  const list = (some) => `<ul class="list">${some.map((p) => `<li><button class="open" data-act="period" data-id="${esc(p.id)}"><span class="who"><b>${esc(p.dasha)}${p.start <= today() && today() < p.end ? ' <span class="pill">Now</span>' : ''}</b><span class="muted">${esc(p.name)}, ${dateText(p.start)} – ${dateText(p.end)}</span>${p.note ? `<span>${esc(p.note)}</span>` : ''}${p.moved ? '<span class="bad">Its dates have changed. Open and save it to update them.</span>' : ''}</span></button></li>`).join('')}</ul>`;
-  const over = periods.filter((p) => p.end <= today());
-  const ahead = periods.filter((p) => p.end > today());
-  return `<h2 class="muted">Saved periods</h2>${ahead.length ? list(ahead) : ''}${over.length ? `<details class="over"><summary>Past (${over.length})</summary>${list(over)}</details>` : ''}`;
+function periodList(periods) {
+  if (!periods.length) return '<p class="muted">Nothing planned yet. In Dasha, press and hold a period to keep it here with a note.</p>';
+  const list = (some) => `<ul class="list">${some.map((p) => `<li><button class="open" data-act="period" data-id="${esc(p.id)}"><span class="who"><b>${esc(p.dasha)}${p.start <= today() && (today() < p.end || p.start === p.end) && p.end >= today() ? ' <span class="pill">Now</span>' : ''}</b><span class="muted">${dateText(p.start)} – ${dateText(p.end)}</span>${p.note ? `<span>${esc(p.note)}</span>` : ''}${p.moved ? '<span class="bad">Its dates have changed. Open and save it to update them.</span>' : ''}</span></button></li>`).join('')}</ul>`;
+  const over = periods.filter((p) => p.end < today());
+  const ahead = periods.filter((p) => p.end >= today());
+  return `${ahead.length ? list(ahead) : ''}${over.length ? `<details class="over" open><summary>Past (${over.length})</summary>${list(over)}</details>` : ''}`;
 }
 
 // Opens the box for saving a period, or for changing one that is saved.
@@ -821,7 +833,7 @@ function planPeriod(period) {
   box.returnValue = '';
   box.onclose = () => {
     const act = box.returnValue;
-    if (act === 'open') { updateSettings({ dasha: dashaOf(period.dasha)[0] }); show(known); tab = 'dasha'; location.hash = '#chart'; }
+    if (act === 'open') { updateSettings({ dasha: dashaOf(period.dasha)[0] }); show(known); tab = 'dasha'; render(); }
     if (act === 'remove') deletePeriod(saved);
     if (act === 'save') {
       let { id, chart, name, dasha, start, end } = period;
@@ -829,7 +841,7 @@ function planPeriod(period) {
       if (fresh) { keepCurrent(); ({ id: chart, name } = current); id = `${chart}:${dasha}`; }
       savePeriod({ id, chart, name, dasha, start, end, note: box.querySelector('textarea').value.trim() });
       navigator.storage?.persist?.();
-      toast(settings().link ? 'Period saved. Backing up to your sheet.' : 'Period saved on this device.');
+      toast(settings().link ? 'Saved in Plan. Backing up to your sheet.' : 'Saved in Plan on this device.');
       if (fresh) render(true);
     }
     if (act === 'save' || act === 'remove') { refreshKept(); sync(); }
@@ -839,7 +851,7 @@ function planPeriod(period) {
 
 // Fires on a long press, a right click or the menu key.
 let datesNow = () => ({}); // set for the kundli on screen
-let refreshKept = () => { if ($('#kept')) $('#kept').innerHTML = periodList(); };
+let refreshKept = () => {};
 function onHold(box, run) {
   let timer, from, held = false;
   const stop = () => clearTimeout(timer);
@@ -874,8 +886,6 @@ function dashaOf(path) {
 function fillDashas(chart) {
   const systems = dashaSystems(chart.points);
   const chosen = settings().dasha;
-  $('[data-setting=dasha]').innerHTML = Object.entries(systems).map(([id, { label }]) => `<option value="${id}" ${id === chosen ? 'selected' : ''}>${label}</option>`).join('');
-  $('#dasha-about').textContent = `${systems[chosen].about} Open a period for the ones inside it: antar, pratyantar, sookshma, then prana.`;
   const isoDay = (years) => new Date(chart.dashaMs(years) + current.offset * 36e5).toISOString().slice(0, 10);
   // The dates of a saved period by the present birth details and settings.
   const datesOf = (dasha) => {
@@ -898,11 +908,12 @@ function fillDashas(chart) {
     document.querySelectorAll('.dasha [data-dasha]').forEach((row) => row.classList.toggle('kept', names.has(row.dataset.dasha)));
   };
   refreshKept = () => {
-    if (!$('#kept')) return;
-    if (!$('.dasha')) { $('#kept').innerHTML = periodList(); return; }
-    $('#kept').innerHTML = periodList(mine());
+    if ($('#kept')) $('#kept').innerHTML = periodList(mine());
     mark();
   };
+  if (!$('.dasha')) { refreshKept(); return; } // the Plan tab
+  $('[data-setting=dasha]').innerHTML = Object.entries(systems).map(([id, { label }]) => `<option value="${id}" ${id === chosen ? 'selected' : ''}>${label}</option>`).join('');
+  $('#dasha-about').textContent = `${systems[chosen].about} Open a period for the ones inside it: antar, pratyantar, sookshma, then prana.`;
   onHold($('.dasha'), ({ dataset: { dasha } }) => planPeriod({ id: `${current.id}:${dasha}`, chart: current.id, name: current.name, dasha, ...datesOf(dasha) }));
   const day = (ms) => new Date(ms + current.offset * 36e5).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const clock = (ms) => new Date(ms + current.offset * 36e5).toISOString().slice(11, 16);
@@ -944,7 +955,7 @@ function birthForm(r) {
       <label>UTC offset at birth<input name="offset" value="${r.offset === '' ? '' : formatOffset(r.offset)}" autocomplete="off" placeholder="+05:30"></label>
       <p class="muted" id="zone">${esc(r.zone ? `From ${r.zone}. Change it if your records differ.` : 'Filled in from the place and date.')}</p></div>`)}
     ${field('gender', `<fieldset><legend>Gender</legend><div class="choice">${['Male', 'Female', 'Other'].map((g) => `<label><input type="radio" name="gender" value="${g}" ${g === r.gender ? 'checked' : ''}><span>${g}</span></label>`).join('')}</div></fieldset>`)}
-    ${r.id ? '' : `<label class="check"><input type="checkbox" name="save" ${settings().saveNew ? 'checked' : ''}>Save${settings().link ? ' and back up to my Google Sheet' : ' this kundli'}</label>`}
+    ${r.id ? '' : forSelf ? '<input type="checkbox" name="save" checked hidden><p class="muted">This will be your own kundli, opened from Self in the menu.</p>' : `<label class="check"><input type="checkbox" name="save" ${settings().saveNew ? 'checked' : ''}>Save${settings().link ? ' and back up to my Google Sheet' : ' this kundli'}</label>`}
     <p class="bad" role="alert" id="problem"></p>
     <button class="btn big">${r.id ? 'Save changes' : 'Get horoscope'}</button></form>`;
 }
@@ -1020,10 +1031,11 @@ function wireBirthForm(form) {
     $('#problem').textContent = problem;
     if (problem) return;
     // Without the tick a new kundli is only shown, and can still be saved from its page.
-    const keep = record.id ? Boolean(getChart(record.id)) : f.save.checked;
-    if (!record.id) updateSettings({ saveNew: keep });
+    const keep = record.id ? Boolean(getChart(record.id)) : f.save.checked || forSelf;
+    if (!record.id && !forSelf) updateSettings({ saveNew: keep });
     form.dataset.done = '1';
     show(keep ? saveChart(record) : record);
+    if (!record.id && forSelf) setSelf(current.id);
     if (keep) navigator.storage?.persist?.();
     tab = 'lagna';
     location.hash = '#chart';
@@ -1092,6 +1104,18 @@ const actions = {
     box.outerHTML = chartView(chart);
     $(`.view[data-title="${title}"] .pick[data-id="${id}"]`).focus({ preventScroll: true });
   },
+  self() {
+    if (!self()) { location.hash = '#self'; return; }
+    show(self());
+    tab = 'lagna';
+    if (location.hash === '#chart') render(); else location.hash = '#chart';
+  },
+  'self-is'(id) {
+    setSelf(id);
+    sync();
+    if (location.hash === '#self') actions.self(); else { render(true); toast(`${self().name} now opens from Self in the menu.`); }
+  },
+  'self-new'() { forSelf = true; location.hash = '#new'; },
   open(id) { show(getChart(id)); tab = 'lagna'; location.hash = '#chart'; },
   'palm-hand'(id) { palmHand = id; render(true).then(() => $(`[data-act="palm-hand"][data-id="${id}"]`)?.focus({ preventScroll: true })); },
   'palm-delete'() {
@@ -1102,7 +1126,7 @@ const actions = {
   },
   period(id) {
     const p = savedPeriods().find((x) => x.id === id);
-    planPeriod({ ...p, ...($('.dasha') && datesNow(p.dasha)) });
+    planPeriod({ ...p, ...datesNow(p.dasha) });
   },
   delete(id) {
     const r = getChart(id);
@@ -1210,15 +1234,19 @@ async function render(quiet) {
     [title, html] = ['Something went wrong', `<section class="box stack" role="alert"><p class="bad">${esc(err.message)}</p><div><button class="btn" onclick="location.reload()">Reload</button></div></section>`];
   }
   if (mine !== drawing) return;
-  const top = ['home', 'saved', 'new', 'settings', 'palmistry', 'vastu', 'match', 'muhurat'].includes(page) || !pages[page];
+  const top = ['home', 'saved', 'new', 'settings', 'palmistry', 'vastu', 'match', 'muhurat', 'self'].includes(page) || !pages[page];
   if (document.body.dataset.page === 'new' && $('#birth')) {
     const values = Object.fromEntries(new FormData($('#birth'))), { zone, picked, done } = $('#birth').dataset;
     draft = !done && ['name', 'date', 'time', 'city', 'lat', 'lon'].some((k) => values[k]) ? { values, zone: zone ?? '', picked } : null;
   }
+  if (page !== 'new') forSelf = false;
   document.body.dataset.page = page;
   $('#bar').innerHTML = `${top ? '' : `<button class="icon" id="back" aria-label="Back">${ICONS.back}</button>`}<h1>${esc(title)}</h1>`;
-  const place = { new: 'saved', edit: 'saved', chart: current?.live ? 'home' : 'saved', palm: palmFor?.from === 'chart' ? 'saved' : 'home', palmistry: 'home', match: 'home', muhurat: 'home', hands: 'home', vastu: 'home', flat: 'home' }[page] ?? page;
-  $('#nav').innerHTML = [['home', 'Home', 'home'], ['saved', 'Kundli', 'kundli'], ['settings', 'Settings', 'settings']].map(([to, label, i]) => `<a href="#${to}" ${to === place ? 'aria-current="page"' : ''}>${ICONS[i]}${label}</a>`).join('');
+  const place = { new: 'saved', edit: 'saved', chart: current?.live ? 'home' : current?.id && current.id === self()?.id ? 'self' : 'saved', palm: palmFor?.from === 'chart' ? 'saved' : 'home', palmistry: 'home', match: 'home', muhurat: 'home', hands: 'home', vastu: 'home', flat: 'home' }[page] ?? page;
+  $('#nav').innerHTML = [['home', 'Home', 'home'], ['saved', 'Kundli', 'kundli'], ['self', 'Self', 'person'], ['settings', 'Settings', 'settings']].map(([to, label, i]) => {
+    const here = to === place ? 'aria-current="page"' : '';
+    return to === 'self' ? `<button data-act="self" ${here}>${ICONS[i]}${label}</button>` : `<a href="#${to}" ${here}>${ICONS[i]}${label}</a>`;
+  }).join('');
   document.title = title === 'My Kundli' ? title : `${title} · My Kundli`;
   $('#page').innerHTML = html;
   after?.();

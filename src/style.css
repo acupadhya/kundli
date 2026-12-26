@@ -25,8 +25,8 @@ svg.i { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-widt
 .icon { display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; }
 #back { margin-left: -12px; }
 #nav { position: fixed; z-index: 6; inset: auto 0 0; display: flex; background: var(--page); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-#nav a { flex: 1; display: grid; justify-items: center; gap: 3px; padding: 9px 4px; font-size: .82rem; color: var(--ink); text-decoration: none; }
-#nav a[aria-current] { color: var(--accent); }
+#nav > * { flex: 1; display: grid; justify-items: center; gap: 3px; padding: 9px 4px; font-size: .82rem; border: 0; background: none; color: var(--ink); text-decoration: none; }
+#nav [aria-current] { color: var(--accent); }
 
 #page { max-width: 1240px; margin: 0 auto; padding: 8px 16px 110px; display: grid; gap: 16px; align-content: start; }
 #page > * { min-width: 0; }
@@ -161,7 +161,7 @@ ol { margin: 0; padding-left: 22px; display: grid; gap: 12px; }
   body { padding-left: 96px; }
   #bar { margin-left: -96px; padding-left: 28px; }
   #nav { inset: 60px auto 0 0; width: 96px; flex-direction: column; padding-top: 12px; border-top: 0; border-right: 1px solid var(--line); }
-  #nav a { flex: none; padding: 14px 4px; }
+  #nav > * { flex: none; padding: 14px 4px; }
   #page { padding: 8px 28px 40px; }
   .narrow { max-width: 620px; }
   .tabs.even { max-width: 620px; }
@@ -215,7 +215,7 @@ input[type=range] { width: 100%; height: 44px; margin: 0; }
 .pens i, .legend i { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border: 1px solid var(--muted); border-radius: 50%; }
 @media (min-width: 800px) { .palm-edit { grid-template-columns: minmax(0, 420px) minmax(0, 460px); gap: 40px; } }
 [hidden] { display: none !important; }
-[data-theme=knight] :is(#nav a[aria-current], .cloud:not(.off)) { color: var(--fill); }
+[data-theme=knight] :is(#nav [aria-current], .cloud:not(.off)) { color: var(--fill); }
 [data-theme=knight] .cloud.ok path { fill: var(--fill); }
 [data-theme=knight] .kundli .la { fill: var(--fill); }
 .spots { display: grid; gap: 6px; margin: 0; padding: 0; list-style-position: inside; }
