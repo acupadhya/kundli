@@ -1,5 +1,5 @@
 import { formatOffset, parseOffset } from './time.js';
-import { readDoor } from './vastu.js';
+import { readDoor, readDoors } from './vastu.js';
 
 // Column order of the sheet; apps-script/Code.gs holds the same list.
 export const toRow = (r) => [r.id, r.name, r.gender, r.date, r.time, r.city, r.lat, r.lon, r.zone, `UTC${formatOffset(r.offset)}`, r.updated, r.status ?? ''].map(String);
@@ -34,7 +34,9 @@ const HOME = ['id', 'name', 'kind', 'shape', 'door', 'nw', 'n', 'ne', 'w', 'c', 
 export const toHomeRow = (h) => HOME.map((field) => String(h[field] ?? ''));
 export function fromHomeRow(row) {
   const home = Object.fromEntries(HOME.map((field, i) => [field, String(row[i]).trim()]));
-  if (home.door && !readDoor(home.door)) throw new Error('Enter its main door like East 3, or East.');
+  const { main, others } = readDoors(home);
+  const given = home.door.split(';').map((d) => d.trim());
+  if (home.door && ((!main && given[0] !== 'Not set') || others.length < given.length - 1 || !given.every((d) => d === 'Not set' || readDoor(d)))) throw new Error('Enter its doors like East 3, or East 3; North 4 with the main door first.');
   return home;
 }
 

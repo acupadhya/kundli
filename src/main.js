@@ -9,7 +9,7 @@ import { drawCreases } from './palm-lines.js';
 import { deleteChart, deleteHome, deletePalm, deletePeriod, describe, descriptions, getChart, savedCharts, savedHomes, savedPalms, savedPeriods, saveChart, saveHome, savePalm, savePeriod, settings, syncNow, syncState, updateSettings } from './store.js';
 import { validate } from './sync.js';
 import { formatOffset, offsetAt, parseCoordinate, parseOffset, stepTime, zoneOffset } from './time.js';
-import { judge, KINDS, readDoor, ROOMS, roomsIn, SHAPES, verdict, ZONES } from './vastu.js';
+import { doorMark, judge, KINDS, placeStairs, readDoor, readDoors, readStairs, RISES, ROOMS, roomsIn, SHAPES, stairsIn, TURNS, verdict, writeDoors, ZONES } from './vastu.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -569,7 +569,11 @@ const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOff
 // Saved periods, of every kundli or of the given ones; those that are over come last, folded.
 function homeForm() {
   const options = (list, now, none) => `${none ? `<option value="">${none}</option>` : ''}${list.map((v) => `<option ${v === now ? 'selected' : ''}>${esc(v)}</option>`).join('')}`;
-  const door = readDoor(home.door);
+  const door = readDoor(readDoors(home).main);
+  const stairs = readStairs(home);
+  const choices = (list, now, none) => `<option value="">${none}</option>${list.map(([value, label]) => `<option value="${value}" ${value === now ? 'selected' : ''}>${label}</option>`).join('')}`;
+  const capital = (t) => [t, t[0].toUpperCase() + t.slice(1)];
+  const edge = (wall, parts) => parts.map((n) => `<button type="button" class="edge ${wall}" data-act="door" data-id="${wall} ${n}"></button>`).join('');
   return `<form id="home" class="vastu" novalidate><div class="stack">
       <label>Name<input name="name" value="${esc(home.name)}" autocomplete="off" maxlength="100" placeholder="Flat 302, Green Park"></label>
       <div class="two"><label>What is it<select name="kind">${options(KINDS, home.kind)}</select></label><label>Shape<select name="shape">${options(Object.keys(SHAPES), home.shape, 'Not set')}</select></label></div>
@@ -577,15 +581,28 @@ function homeForm() {
         <div class="row"><button type="button" class="btn line small" data-act="compass">Use compass</button><b id="heading" role="status"></b></div></section>
       <div class="two"><label>Main door is on the<select name="wall">${['', 'North', 'East', 'South', 'West'].map((v) => `<option value="${v}" ${v === (door?.name ?? '') ? 'selected' : ''}>${v ? `${v} wall` : 'Not set'}</option>`).join('')}</select></label>
         <label>Part of that wall<select name="part"><option value="">Not sure</option>${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<option ${n === door?.part ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
-      <p class="muted">For the part, stand inside facing the door. Divide the whole wall of the home into 8 equal parts and count from your left.</p></div>
-    <div class="stack"><h2>Rooms</h2><p class="muted">Divide the home into nine equal parts, with north at the top. Tap a part and tick what lies there. A large room can be in several parts.</p>
-      <div class="plan">${Object.entries(ZONES).map(([zone]) => `<button type="button" data-act="zone" data-id="${zone}"></button>`).join('')}</div>
+      <p class="muted">For the part, stand inside facing the door. Divide the whole wall of the home into 8 equal parts and count from your left. You can also tap the place on the plan.</p>
+      <section class="box stack"><h2>Stairs</h2><label>Where<select name="stairs">${choices(Object.entries(ZONES).map(([z, [label]]) => [z, label]), stairs.zone, 'No stairs')}</select></label>
+        <div class="two"><label>Turn going up<select name="turn">${choices(TURNS.map(capital), stairs.turn, 'Not sure')}</select></label><label>Rise towards<select name="rise">${choices(RISES.map(capital), stairs.rise, 'Not sure')}</select></label></div></section></div>
+    <div class="stack"><h2>Plan</h2><p class="muted">North is at the top. Tap one of the nine parts and tick what lies there; a large room can be in several. Tap the edge to place a door in that wall.</p>
+      <div class="walls">${edge('North', [1, 2, 3, 4, 5, 6, 7, 8])}${edge('West', [8, 7, 6, 5, 4, 3, 2, 1])}
+        <div class="plan">${Object.keys(ZONES).map((zone) => `<button type="button" data-act="zone" data-id="${zone}"></button>`).join('')}</div>
+        ${edge('East', [1, 2, 3, 4, 5, 6, 7, 8])}${edge('South', [8, 7, 6, 5, 4, 3, 2, 1])}</div>
+      <p class="muted">M: main door. D: other door. Dots mark the good places for a door.</p>
       <label>Note<textarea name="note" rows="3" maxlength="5000">${esc(home.note)}</textarea></label></div>
     <div class="stack" id="verdict" aria-live="polite"></div>
     <div class="stack"><p class="bad" role="alert" id="problem"></p><div class="row"><button class="btn">Save</button>${home.id ? '<button type="button" class="btn line" data-act="home-delete">Delete</button>' : ''}</div></div></form>`;
 }
 function showVerdict() {
-  for (const b of document.querySelectorAll('.plan button')) b.innerHTML = `<b>${ZONES[b.dataset.id][0]}</b>${roomsIn(home, b.dataset.id).map((r) => `<span>${esc(r)}</span>`).join('') || '<span class="muted">Add</span>'}`;
+  for (const b of document.querySelectorAll('.plan button')) b.innerHTML = `<b>${ZONES[b.dataset.id][0]}</b>${roomsIn(home, b.dataset.id).map((r) => `<span>${esc(r === 'Staircase' ? stairsIn(home, b.dataset.id) : r)}</span>`).join('') || '<span class="muted">Add</span>'}`;
+  const { main, others } = readDoors(home);
+  for (const b of document.querySelectorAll('.edge')) {
+    const { wall, name, part } = readDoor(b.dataset.id);
+    const is = b.dataset.id === main ? 'main' : others.includes(b.dataset.id) ? 'other' : '';
+    b.dataset.is = is;
+    b.textContent = { main: 'M', other: 'D' }[is] ?? (doorMark(wall, part) === 1 ? '•' : '');
+    b.setAttribute('aria-label', `${name} wall, part ${part}${is ? `: ${is} door` : ''}`);
+  }
   const { score, findings } = judge(home);
   const group = (title, list) => (list.length ? `<h2>${title}</h2><ul class="findings">${list.map((f) => `<li class="box"><b>${esc(f.what)}: ${esc(f.where)}</b><span class="muted">${esc(f.why)}</span>${f.help ? `<span>${esc(f.help)}</span>` : ''}</li>`).join('')}</ul>` : '');
   $('#verdict').innerHTML = score === null ? '<p class="muted">The result appears here as you fill this in.</p>' : `<div class="band row spread"><b>${verdict(score)}</b><b>${score} of 100</b></div>
@@ -594,9 +611,11 @@ function showVerdict() {
 }
 function wireHome() {
   const f = $('#home').elements;
-  $('#home').oninput = () => {
+  $('#home').oninput = (e) => {
     for (const name of ['name', 'kind', 'shape', 'note']) home[name] = f[name].value.trim();
-    home.door = f.wall.value && [f.wall.value, f.part.value].filter(Boolean).join(' ');
+    const main = f.wall.value && [f.wall.value, f.part.value].filter(Boolean).join(' ');
+    home.door = writeDoors({ main, others: readDoors(home).others.filter((d) => d !== main) });
+    if (e?.target.closest('[name=stairs], [name=turn], [name=rise]')) placeStairs(home, { zone: f.stairs.value, turn: f.turn.value, rise: f.rise.value });
     showVerdict();
   };
   $('#home').onsubmit = (e) => {
@@ -621,7 +640,33 @@ function pickRooms(zone) {
   box.returnValue = '';
   box.onclose = () => {
     if (box.returnValue !== 'save') return;
-    home[zone] = [...box.querySelectorAll(':checked')].map((x) => x.value).join(', ');
+    const f = $('#home').elements;
+    const stairs = stairsIn(home, zone) ?? 'Staircase';
+    home[zone] = [...box.querySelectorAll(':checked')].map((x) => (x.value === 'Staircase' ? stairs : x.value)).join(', ');
+    // Newly ticked stairs move here, with what is already known about them.
+    if (stairsIn(home, zone) && !here.includes('Staircase')) placeStairs(home, { zone, turn: f.turn.value, rise: f.rise.value });
+    f.stairs.value = readStairs(home).zone;
+    showVerdict();
+  };
+  box.showModal();
+}
+function pickDoor(place) {
+  const box = $('#plan');
+  const doors = readDoors(home);
+  const { wall, name, part } = readDoor(place);
+  const is = place === doors.main ? 'main' : doors.others.includes(place) ? 'other' : '';
+  box.innerHTML = `<form method="dialog" class="stack"><h2 id="plan-title">${name} wall, part ${part}</h2><p class="muted">${{ 1: 'A good place for a door.', 0.5: 'An acceptable place for a door.', 0.1: 'Not a favoured place for a door.' }[doorMark(wall, part)]}</p>
+    <div class="row">${is === 'main' ? '' : '<button class="btn" value="main">Main door</button>'}${is === 'other' ? '' : `<button class="btn ${is ? '' : 'line'}" value="other">Other door</button>`}${is ? '<button class="btn line" value="remove">Remove</button>' : ''}<button class="btn line" value="">Cancel</button></div></form>`;
+  box.returnValue = '';
+  box.onclose = () => {
+    if (!box.returnValue) return;
+    const others = doors.others.filter((d) => d !== place);
+    const main = is === 'main' ? '' : doors.main;
+    home.door = writeDoors(box.returnValue === 'main' ? { main: place, others } : { main, others: box.returnValue === 'other' ? [...others, place] : others });
+    const now = readDoor(readDoors(home).main);
+    const f = $('#home').elements;
+    f.wall.value = now?.name ?? '';
+    f.part.value = now?.part || '';
     showVerdict();
   };
   box.showModal();
@@ -970,6 +1015,7 @@ const actions = {
     }, () => toast('Your location was not available. Search for your city.'), { timeout: 15000, maximumAge: 6e5 });
   },
   zone: (id) => pickRooms(id),
+  door: (id) => pickDoor(id),
   compass: () => readCompass(),
   'home-delete'() {
     if (!confirm(`Delete the vastu check of ${home.name}?${settings().link ? ' It stays in your sheet, marked Deleted.' : ' There is no backup, so this cannot be undone.'}`)) return;
