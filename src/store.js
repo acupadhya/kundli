@@ -8,7 +8,7 @@ const SETTINGS = 'kundli.settings';
 const read = (key, fallback) => JSON.parse(localStorage.getItem(key)) ?? fallback;
 const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
-export const settings = () => ({ style: 'north', rules: 'jhora', ayanamsa: 'chitra', saveNew: true, link: null, scriptKey: '', ...read(SETTINGS, {}) });
+export const settings = () => ({ theme: 'black', style: 'north', rules: 'jhora', ayanamsa: 'chitra', saveNew: true, link: null, scriptKey: '', ...read(SETTINGS, {}) });
 export const updateSettings = (change) => write(SETTINGS, { ...settings(), ...change });
 
 function put(key, record) {

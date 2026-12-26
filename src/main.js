@@ -102,6 +102,8 @@ const pages = {
     const option = (value, label, chosen) => `<option value="${value}" ${value === chosen ? 'selected' : ''}>${label}</option>`;
     return ['Settings', `<div class="stack narrow"><div id="notice">${syncNotice()}</div>
       <section class="box stack"><h2>Google Sheet backup</h2><div id="backup" class="stack">${s.link ? linkedCard() : linkSteps()}</div></section>
+      <section class="box stack"><h2>Appearance</h2>
+        <label>Theme<select data-setting="theme">${[['black', 'Black and amber'], ['midnight', 'Midnight blue'], ['white', 'White and orange'], ['cream', 'Cream and maroon'], ['device', 'Follow device (black or white)']].map(([value, label]) => option(value, label, s.theme)).join('')}</select></label></section>
       <section class="box stack"><h2>Charts</h2>
         <label>Chart style<select data-setting="style">${option('north', 'North Indian', s.style)}${option('south', 'South Indian', s.style)}</select></label>
         <label>Calculation rules<select data-setting="rules">${Object.entries(RULES).map(([k, r]) => option(k, r.label, s.rules)).join('')}</select></label>
@@ -794,6 +796,7 @@ document.addEventListener('change', (e) => {
   const { setting } = e.target.dataset;
   if (!setting) return;
   updateSettings({ [setting]: e.target.value });
+  if (setting === 'theme') window.applyTheme();
   if (setting === 'rules') { // each set of rules has its own usual ayanamsa
     const { ayanamsa, about } = RULES[e.target.value];
     updateSettings({ ayanamsa });
@@ -801,6 +804,7 @@ document.addEventListener('change', (e) => {
     $('#rules-about').textContent = about;
   }
 });
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => window.applyTheme());
 // Close an open row menu when something else is clicked.
 document.addEventListener('click', (e) => document.querySelectorAll('.menu[open]').forEach((m) => { if (!m.contains(e.target)) m.open = false; }));
 wide.addEventListener('change', () => { if (location.hash === '#chart') render(true); });
