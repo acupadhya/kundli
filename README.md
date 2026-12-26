@@ -64,3 +64,7 @@ AGPL-3.0, as required by Swiss Ephemeris. If you host the app, offer its source 
 ## Android app
 
 `android/` wraps the published site as an Android app. It keeps its own data, apart from the browser's, and works offline after the first start. Publishing the site updates it too, so a new APK is needed only when `android/` changes. Build it with `bash android/build.sh` (needs `ANDROID_HOME` and a JDK). The signing key is made in `private/` the first time: keep it, because Android accepts updates only when they are signed with the same key.
+
+## Windows app
+
+`windows/` is a small window around the published app, like the Android one, so publishing the site updates it too. `WEBVIEW2=<folder with Microsoft's WebView2 files> bash windows/build.sh` makes `private/My Kundli.exe`, one file that needs no installing. It keeps its data in `%LOCALAPPDATA%\My Kundli`.
