@@ -134,7 +134,7 @@ function reply(body) {
     <p class="muted">On another device, paste the link code from the first one. The script holds a private key, so share neither the script nor the code, and do not give others edit access to the sheet.</p>
     <form class="fields" id="link"><label>Web app URL or link code<input name="code" autocomplete="off" spellcheck="false"></label><p class="bad" role="alert" id="problem"></p><button class="btn">Link sheet</button></form>`}</div></section>
       <section class="box stack"><h2>Appearance</h2>
-        <label>Theme<select data-setting="theme">${[[`black`,`Black and amber`],[`midnight`,`Midnight blue`],[`white`,`White and orange`],[`cream`,`Cream and maroon`],[`device`,`Follow device (black or white)`]].map(([n,r])=>t(n,r,e.theme)).join(``)}</select></label></section>
+        <label>Theme<select data-setting="theme">${[[`black`,`Black and amber`],[`midnight`,`Midnight blue`],[`knight`,`Dark Knight`],[`white`,`White and orange`],[`cream`,`Cream and maroon`],[`device`,`Follow device (black or white)`]].map(([n,r])=>t(n,r,e.theme)).join(``)}</select></label></section>
       <section class="box stack"><h2>Charts</h2>
         <label>Chart style<select data-setting="style">${t(`north`,`North Indian`,e.style)}${t(`south`,`South Indian`,e.style)}</select></label>
         <label>Calculation rules<select data-setting="rules">${Object.entries(sn).map(([n,r])=>t(n,r.label,e.rules)).join(``)}</select></label>
