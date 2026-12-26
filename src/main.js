@@ -5,6 +5,7 @@ import { findCities, loadCities } from './cities.js';
 import { almanac, AYANAMSAS, castChart, loadEngine, RULES } from './engine.js';
 import { ashtakavarga, bhavaOf, SIGN_LORDS, signOf, SIGNS, subLords, dashaSystems, varga, VARGAS } from './jyotish.js';
 import { BETWEEN, dialable, messageOf, readConsultation, writeConsultation } from './consult.js';
+import { nest } from './plans.js';
 import { matchKundlis } from './match.js';
 import { finder, OCCASIONS } from './muhurat.js';
 import { HEIGHT, LINES, MARKS, packDots, paintPalm, readMarks, readPhoto, readTraces, unpackDots, WIDTH } from './palm.js';
@@ -823,12 +824,16 @@ async function readCompass() {
 // What really happened is asked only for the user's own kundli, once the period is over. It is kept with the descriptions, which already reach the sheet and the other devices.
 const outcomeOf = (id) => descriptions()[`outcome:${id}`]?.text ?? '';
 const toCompare = (p) => p.end < today() && Boolean(p.chart) && p.chart === self()?.id;
+const folded = new Set(); // plans and consultations whose inner ones are hidden
+const foldButton = (id, label) => `<button class="fold" data-act="fold" data-id="${esc(id)}" aria-expanded="${!folded.has(id)}" aria-label="${esc(label)}"></button>`;
 function periodList(periods) {
   if (!periods.length) return '<p class="muted">Nothing planned yet. In Dasha, press and hold a period to keep it here with a note.</p>';
-  const list = (some) => `<ul class="list">${some.map((p) => `<li><button class="open" data-act="period" data-id="${esc(p.id)}"><span class="who"><b>${esc(p.dasha)}${p.start <= today() && (today() < p.end || p.start === p.end) && p.end >= today() ? ' <span class="pill">Now</span>' : ''}</b><span class="muted">${dateText(p.start)} – ${dateText(p.end)}</span>${p.note ? `<span>${esc(p.note)}</span>` : ''}${toCompare(p) ? `<span class="${outcomeOf(p.id) ? '' : 'accent'}">${outcomeOf(p.id) ? `<b>What happened:</b> ${esc(outcomeOf(p.id))}` : 'Tap to write what happened'}</span>` : ''}${p.moved ? '<span class="bad">Its dates have changed. Open and save it to update them.</span>' : ''}</span></button></li>`).join('')}</ul>`;
-  const over = periods.filter((p) => p.end < today());
-  const ahead = periods.filter((p) => p.end >= today());
-  return `${ahead.length ? list(ahead) : ''}${over.length ? `<details class="over" open><summary>Past (${over.length})</summary>${list(over)}</details>` : ''}`;
+  const list = (nodes, above) => `<ul class="list plans">${nodes.map(({ plan: p, inside }) => `<li>${inside.length ? foldButton(p.id, `Plans inside ${p.dasha}`) : ''}<button class="open" data-act="period" data-id="${esc(p.id)}"><span class="who"><b>${esc(above && p.dasha.startsWith(`${above} › `) ? p.dasha.slice(above.length + 3) : p.dasha)}${p.start <= today() && (today() < p.end || p.start === p.end) && p.end >= today() ? ' <span class="pill">Now</span>' : ''}</b><span class="muted">${dateText(p.start)} – ${dateText(p.end)}</span>${p.note ? `<span>${esc(p.note)}</span>` : ''}${toCompare(p) ? `<span class="${outcomeOf(p.id) ? '' : 'accent'}">${outcomeOf(p.id) ? `<b>What happened:</b> ${esc(outcomeOf(p.id))}` : 'Tap to write what happened'}</span>` : ''}${p.moved ? '<span class="bad">Its dates have changed. Open and save it to update them.</span>' : ''}</span></button>${inside.length && !folded.has(p.id) ? list(inside, p.dasha) : ''}</li>`).join('')}</ul>`;
+  const count = (nodes) => nodes.reduce((n, { inside }) => n + 1 + count(inside), 0);
+  const tree = nest(periods); // a finished plan stays inside the plan that holds it, even one still running
+  const over = tree.filter(({ plan }) => plan.end < today());
+  const ahead = tree.filter(({ plan }) => plan.end >= today());
+  return `${ahead.length ? list(ahead) : ''}${over.length ? `<details class="over" open><summary>Past (${count(over)})</summary>${list(over)}</details>` : ''}`;
 }
 
 // Opens the box for saving a period, or for changing one that is saved.
@@ -871,9 +876,10 @@ const partText = (p) => `${p.dasha} (${dateText(p.start)} – ${dateText(p.end)}
 function consultationList() {
   const list = consultations();
   const phone = phoneOf(current);
+  const rows = (nodes) => `<ul class="list given plans">${nodes.map(({ plan: c, inside }) => `<li>${inside.length ? foldButton(c.id, `Consultations inside ${c.heading || c.dashas.join(', ')}`) : ''}<label class="tick"><input type="checkbox" name="consultation" value="${esc(c.id)}" ${ticked.has(c.id) ? 'checked' : ''} aria-label="Choose ${esc(c.heading || c.dashas.join(', ') || dateText(c.given))}"></label>
+      <button class="open" data-act="consult-edit" data-id="${esc(c.id)}"><span class="who"><b>${esc(c.heading || c.text.split('\n')[0])}</b>${c.parts.map((p) => `<span class="muted">${esc(partText(p))}</span>`).join('')}<span class="muted">Given ${dateText(c.given)}</span>${c.heading ? `<span>${esc(c.text)}</span>` : ''}</span></button>${inside.length && !folded.has(c.id) ? rows(inside) : ''}</li>`).join('')}</ul>`;
   return `<div class="row spread"><button class="btn" data-act="consult-new">Add consultation</button>${current.id && getChart(current.id) ? `<a href="#edit/${encodeURIComponent(current.id)}">${phone ? esc(phone) : 'Add phone number'}</a>` : ''}</div>
-    ${list.length ? `<p class="muted">Tick consultations to send them or combine them.</p><ul class="list given">${list.map((c) => `<li><label class="tick"><input type="checkbox" name="consultation" value="${esc(c.id)}" ${ticked.has(c.id) ? 'checked' : ''} aria-label="Choose ${esc(c.heading || c.dashas.join(', ') || dateText(c.given))}"></label>
-      <button class="open" data-act="consult-edit" data-id="${esc(c.id)}"><span class="who"><b>${esc(c.heading || c.text.split('\n')[0])}</b>${c.parts.map((p) => `<span class="muted">${esc(partText(p))}</span>`).join('')}<span class="muted">Given ${dateText(c.given)}</span>${c.heading ? `<span>${esc(c.text)}</span>` : ''}</span></button></li>`).join('')}</ul><div id="send"></div>`
+    ${list.length ? `<p class="muted">Tick consultations to send them or combine them.</p>${rows(nest(list))}<div id="send"></div>`
     : '<p class="muted">No consultations yet. Add one here, or press and hold a period in Dasha.</p>'}`;
 }
 // The bar for what is ticked.
@@ -1229,6 +1235,11 @@ const actions = {
   period(id) {
     const p = savedPeriods().find((x) => x.id === id);
     planPeriod({ ...p, ...datesNow(p.dasha) });
+  },
+  fold(id) {
+    if (!folded.delete(id)) folded.add(id);
+    refreshKept();
+    $(`.fold[data-id="${CSS.escape(id)}"]`).focus({ preventScroll: true });
   },
   'consult-new': () => consult({}),
   'consult-edit'(id) { consult({ was: savedPeriods().find((p) => p.id === id), ...consultations().find((c) => c.id === id) }); },
