@@ -47,6 +47,7 @@ let transitAt = null; // null follows the clock
 let transitUnit = 'day';
 let palmFor = JSON.parse(sessionStorage.getItem('kundli.palmFor')); // whose palms: { id, name, from: 'chart' or 'hands' }
 const setPalmFor = (person) => { palmFor = person; sessionStorage.setItem('kundli.palmFor', JSON.stringify(person)); };
+let draft = null; // a new kundli that is not finished yet: { values, zone, picked }
 let couple = null; // ids of the kundlis being matched: [bride, groom]
 const muhurat = { occasion: 'vehicle', who: ['', ''], from: '', days: 90 };
 let home = null; // the vastu check being filled in
@@ -971,7 +972,12 @@ function wireCities(input, box, chosen) {
 
 function wireBirthForm(form) {
   const f = form.elements;
-  let picked = false; // coordinates came from the city list
+  form.dataset.picked = ''; // set when the coordinates came from the city list
+  if (draft && document.body.dataset.page === 'new') {
+    for (const [name, value] of Object.entries(draft.values)) if (name !== 'save') f[name].value = value;
+    f.save.checked = 'save' in draft.values;
+    Object.assign(form.dataset, { zone: draft.zone, picked: draft.picked });
+  }
   const findOffset = () => {
     const [lat, lon] = [parseCoordinate(f.lat.value), parseCoordinate(f.lon.value)];
     if (!(Math.abs(lat) < 90 && Math.abs(lon) <= 180) || !f.date.value || !f.time.value) return;
@@ -986,20 +992,20 @@ function wireBirthForm(form) {
     $('#zone').textContent = `From ${zone}, as it was on that date. Change it if your records differ.${early}`;
   };
   for (const name of ['date', 'time', 'lat', 'lon']) f[name].addEventListener('change', findOffset);
-  for (const name of ['lat', 'lon']) f[name].addEventListener('input', () => { picked = false; });
+  for (const name of ['lat', 'lon']) f[name].addEventListener('input', () => { form.dataset.picked = ''; });
   f.offset.addEventListener('input', () => {
     form.dataset.zone = '';
     $('#zone').textContent = 'Set by you. Changing the date, time or place fills it in again.';
   });
   f.city.addEventListener('input', () => {
-    if (!picked) return; // do not leave the old city's coordinates beside a new name
-    picked = false;
+    if (!form.dataset.picked) return; // do not leave the old city's coordinates beside a new name
+    form.dataset.picked = '';
     f.lat.value = f.lon.value = f.offset.value = form.dataset.zone = '';
   });
   wireCities(f.city, $('#cities'), (c) => {
     f.lat.value = c.lat;
     f.lon.value = c.lon;
-    picked = true;
+    form.dataset.picked = '1';
     findOffset();
     f.offset.focus();
   });
@@ -1014,6 +1020,7 @@ function wireBirthForm(form) {
     // Without the tick a new kundli is only shown, and can still be saved from its page.
     const keep = record.id ? Boolean(getChart(record.id)) : f.save.checked;
     if (!record.id) updateSettings({ saveNew: keep });
+    form.dataset.done = '1';
     show(keep ? saveChart(record) : record);
     if (keep) navigator.storage?.persist?.();
     tab = 'lagna';
@@ -1202,6 +1209,10 @@ async function render(quiet) {
   }
   if (mine !== drawing) return;
   const top = ['home', 'saved', 'new', 'settings', 'palmistry', 'vastu', 'match', 'muhurat'].includes(page) || !pages[page];
+  if (document.body.dataset.page === 'new' && $('#birth')) {
+    const values = Object.fromEntries(new FormData($('#birth'))), { zone, picked, done } = $('#birth').dataset;
+    draft = !done && ['name', 'date', 'time', 'city', 'lat', 'lon'].some((k) => values[k]) ? { values, zone: zone ?? '', picked } : null;
+  }
   document.body.dataset.page = page;
   $('#bar').innerHTML = `${top ? '' : `<button class="icon" id="back" aria-label="Back">${ICONS.back}</button>`}<h1>${esc(title)}</h1>`;
   const place = { new: 'saved', edit: 'saved', chart: current?.live ? 'home' : 'saved', palm: palmFor?.from === 'chart' ? 'saved' : 'home', palmistry: 'home', match: 'home', muhurat: 'home', hands: 'home', vastu: 'home', flat: 'home' }[page] ?? page;
@@ -1259,14 +1270,22 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => win
 // Close an open row menu when something else is clicked.
 document.addEventListener('click', (e) => document.querySelectorAll('.menu[open]').forEach((m) => { if (!m.contains(e.target)) m.open = false; }));
 wide.addEventListener('change', () => { if (location.hash === '#chart') render(true); });
-// A swipe left opens the next chart tab, a swipe right the one before it.
+// A swipe left opens the next chart tab or main screen, a swipe right the one before it.
+const SCREENS = ['home', 'saved', 'new', 'settings'];
 // What scrolls sideways under the finger, such as a wide table, scrolls first.
 function besideTab(from, step) {
-  if (location.hash !== '#chart' || document.querySelector('dialog[open]') || from.closest('[role=tablist], canvas, input, textarea, select')) return;
+  const field = from.closest('input, textarea, select');
+  if ($('dialog[open]') || from.closest('[role=tablist], canvas, input[type=range]') || (field && field === document.activeElement)) return;
   for (let el = from; el && el !== document.body; el = el.parentElement) {
     if (el.scrollWidth > el.clientWidth + 1 && ['auto', 'scroll'].includes(getComputedStyle(el).overflowX)
       && (step > 0 ? el.scrollLeft + el.clientWidth < el.scrollWidth - 1 : el.scrollLeft > 1)) return;
   }
+  const screen = SCREENS.indexOf(document.body.dataset.page);
+  if (screen >= 0) {
+    const to = SCREENS[screen + step];
+    return to && { click: () => { location.hash = to; } };
+  }
+  if (location.hash !== '#chart') return;
   const beside = (t) => (step > 0 ? t?.nextElementSibling : t?.previousElementSibling);
   return beside($('[role=tab][aria-selected=true]'));
 }
@@ -1320,7 +1339,7 @@ if (import.meta.env.PROD && navigator.serviceWorker) {
   const worker = navigator.serviceWorker;
   let stale = false;
   const renew = (reg) => {
-    if (!['', '#home'].includes(location.hash) || $('dialog[open]')) return;
+    if (!['', '#home'].includes(location.hash) || $('dialog[open]') || draft) return;
     if (stale) location.reload(); else if (worker.controller) reg.waiting?.postMessage('take over');
   };
   worker.register('./sw.js').then((reg) => {
