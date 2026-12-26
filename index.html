@@ -8,9 +8,20 @@
   <title>My Kundli</title>
   <link rel="manifest" href="./app.webmanifest">
   <link rel="icon" href="./icon-192.png">
-  <link rel="apple-touch-icon" href="./icon-192.png">
-  <script type="module" crossorigin src="./assets/index-CmSN_akh.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-BXbI5pC3.css">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <script>
+    // Before anything is drawn, so the app never flashes in another theme. main.js calls it again on a change.
+    function applyTheme() {
+      let theme = 'black';
+      try { theme = JSON.parse(localStorage.getItem('kundli.settings')).theme || theme; } catch { /* nothing saved yet */ }
+      if (theme === 'device') theme = matchMedia('(prefers-color-scheme: light)').matches ? 'white' : 'black';
+      document.documentElement.dataset.theme = theme;
+      document.querySelector('meta[name=theme-color]').content = { black: '#000000', midnight: '#071126', white: '#ffffff', cream: '#fbf4e6' }[theme];
+    }
+    applyTheme();
+  </script>
+  <script type="module" crossorigin src="./assets/index-DejuTaDp.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-cgRfc4Kg.css">
 </head>
 <body>
   <header id="bar"></header>
