@@ -1134,6 +1134,44 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => win
 // Close an open row menu when something else is clicked.
 document.addEventListener('click', (e) => document.querySelectorAll('.menu[open]').forEach((m) => { if (!m.contains(e.target)) m.open = false; }));
 wide.addEventListener('change', () => { if (location.hash === '#chart') render(true); });
+// A swipe left opens the next chart tab, a swipe right the one before it.
+// What scrolls sideways under the finger, such as a wide table, scrolls first.
+function besideTab(from, step) {
+  if (location.hash !== '#chart' || document.querySelector('dialog[open]') || from.closest('[role=tablist], canvas, input, textarea, select')) return;
+  for (let el = from; el && el !== document.body; el = el.parentElement) {
+    if (el.scrollWidth > el.clientWidth + 1 && ['auto', 'scroll'].includes(getComputedStyle(el).overflowX)
+      && (step > 0 ? el.scrollLeft + el.clientWidth < el.scrollWidth - 1 : el.scrollLeft > 1)) return;
+  }
+  const beside = (t) => (step > 0 ? t?.nextElementSibling : t?.previousElementSibling);
+  return beside($('[role=tab][aria-selected=true]'));
+}
+let swipe = null;
+document.addEventListener('touchstart', (e) => {
+  const [{ clientX: x, clientY: y }] = e.touches;
+  // Asked at the start, because a table that reaches its end during this swipe has used it up.
+  swipe = e.touches.length === 1 && { x, y, at: e.timeStamp, next: besideTab(e.target, 1), back: besideTab(e.target, -1) };
+}, { passive: true });
+document.addEventListener('touchcancel', () => { swipe = null; });
+document.addEventListener('touchend', (e) => {
+  if (!swipe) return;
+  const { x, y, at, next, back } = swipe;
+  swipe = null;
+  const across = e.changedTouches[0].clientX - x;
+  // A longer touch is a press and hold.
+  if (e.timeStamp - at > 500 || Math.abs(across) < 60 || Math.abs(across) < 2 * Math.abs(e.changedTouches[0].clientY - y)) return;
+  (across < 0 ? next : back)?.click();
+});
+// The same with two fingers on a touchpad. One gesture sends many events, so it ends with a pause.
+let wheel = { at: 0 };
+document.addEventListener('wheel', (e) => {
+  if (e.timeStamp - wheel.at > 200) wheel = { sum: 0, next: besideTab(e.target, 1), back: besideTab(e.target, -1) };
+  wheel.at = e.timeStamp;
+  if (e.ctrlKey || Math.abs(e.deltaX) < 2 * Math.abs(e.deltaY)) return;
+  wheel.sum += e.deltaX;
+  if (Math.abs(wheel.sum) < 80) return;
+  (wheel.sum > 0 ? wheel.next : wheel.back)?.click();
+  wheel.next = wheel.back = null;
+}, { passive: true });
 document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'link') return;
   e.preventDefault();
