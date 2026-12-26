@@ -6,9 +6,10 @@ import { AYANAMSAS, castChart, loadEngine, RULES } from './engine.js';
 import { ashtakavarga, bhavaOf, SIGN_LORDS, signOf, SIGNS, subLords, subPeriods, varga, VARGAS } from './jyotish.js';
 import { HEIGHT, LINES, MARKS, packDots, paintPalm, readMarks, readPhoto, readTraces, unpackDots, WIDTH } from './palm.js';
 import { drawCreases } from './palm-lines.js';
-import { deleteChart, deletePalm, deletePeriod, describe, descriptions, getChart, savedCharts, savedPalms, savedPeriods, saveChart, savePalm, savePeriod, settings, syncNow, syncState, updateSettings } from './store.js';
+import { deleteChart, deleteHome, deletePalm, deletePeriod, describe, descriptions, getChart, savedCharts, savedHomes, savedPalms, savedPeriods, saveChart, saveHome, savePalm, savePeriod, settings, syncNow, syncState, updateSettings } from './store.js';
 import { validate } from './sync.js';
-import { formatOffset, parseCoordinate, parseOffset, stepTime, zoneOffset } from './time.js';
+import { formatOffset, offsetAt, parseCoordinate, parseOffset, stepTime, zoneOffset } from './time.js';
+import { judge, KINDS, readDoor, ROOMS, roomsIn, SHAPES, verdict, ZONES } from './vastu.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -16,7 +17,8 @@ const icon = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path
 const ICONS = {
   home: icon('M3 11 12 4l9 7M5 10v10h14V10M10 20v-6h4v6'), kundli: icon('M4 4h16v16H4zM12 4l8 8-8 8-8-8z'),
   settings: icon('M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4'), back: icon('M15 5l-7 7 7 7'), edit: icon('M4 20h4L19 9l-4-4L4 16z'), add: icon('M12 5v14M5 12h14'),
-  sheet: icon('M5 3h14v18H5zM5 9h14M5 15h14M11 9v12'), search: icon('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16 16l5 5'),
+  palm: icon('M7 13V6.500a1.500 1.500 0 0 1 3 0V11V4.500a1.500 1.500 0 0 1 3 0V11V6a1.500 1.500 0 0 1 3 0v6V9.500a1.500 1.500 0 0 1 3 0V14c0 4-2.500 7-6.500 7-3.500 0-5-2-6.500-4.500L4 13.500c-.7-1.600 1.300-2.700 2.300-1.300z'), vastu: icon('M4 4h16v16H4zM4 12h7M11 4v5M11 12v8M15 12h5'),
+  search: icon('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16 16l5 5'),
   person: icon('M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 20c1-4 4-5 8-5s7 1 8 5'), date: icon('M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'), place: icon('M12 21c5-6 7-9 7-12a7 7 0 0 0-14 0c0 3 2 6 7 12M12 7v4'),
   gender: icon('M9 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 10l7-7M14 3h5v5M9 17v4M7 19h4'), clock: icon('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2'),
   cloud: icon('M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.500 4.300 4.300 0 0 0 7 18'), more: icon('M12 5v.01M12 12v.01M12 19v.01'),
@@ -40,12 +42,28 @@ let palmHand = 'Left';
 let transitFrom = 'Lagna';
 let transitAt = null; // null follows the clock
 let transitUnit = 'day';
+let palmFor = JSON.parse(sessionStorage.getItem('kundli.palmFor')); // whose palms: { id, name, from: 'chart' or 'hands' }
+const setPalmFor = (person) => { palmFor = person; sessionStorage.setItem('kundli.palmFor', JSON.stringify(person)); };
+let home = null; // the vastu check being filled in
 const show = (record) => {
   current = record;
   transitAt = null;
   viewedFrom.clear();
   sessionStorage.setItem('kundli.current', JSON.stringify(record));
 };
+
+// The chart of a moment, for a place. at: that moment, or null to follow the clock.
+function moment(place, at) {
+  const zone = tzLookup(place.lat, place.lon);
+  const ms = at ?? Date.now();
+  return { id: '', live: true, at, name: 'Chart for now', gender: '', ...nowIn(offsetAt(zone, ms), ms), city: place.city, lat: place.lat, lon: place.lon, zone };
+}
+// Saves the chart on screen as a kundli.
+function keepCurrent() {
+  const { live, at, ...record } = current;
+  if (live) record.name = `Chart of ${dateText(record.date)}, ${record.time.slice(0, 5)}`;
+  show(saveChart(record));
+}
 
 let toastTimer;
 function toast(text) {
@@ -80,7 +98,7 @@ const pages = {
     const charts = savedCharts();
     return ['My Kundli', `${syncNotice()}
       <a class="hero" href="#new"><span><b>New kundli</b><span>Lagna, navamsha, dasha, panchang and more</span></span><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M4 4H96V96H4ZL96 96M96 4L4 96M50 4L96 50L50 96L4 50Z"/></svg></a>
-      <nav class="tiles" aria-label="Shortcuts"><a href="#saved">${ICONS.kundli}Open kundli</a><button data-act="now">${ICONS.clock}Chart for now</button><a href="#settings">${ICONS.sheet}Google Sheet</a></nav>
+      <nav class="tiles" aria-label="Shortcuts"><a href="#saved">${ICONS.kundli}Open kundli</a><button data-act="now">${ICONS.clock}Chart for now</button><a href="#palmistry">${ICONS.palm}Palmistry</a><a href="#vastu">${ICONS.vastu}Vastu</a></nav>
       <div id="kept" class="stack">${periodList()}</div>
       ${charts.length ? `<div class="row spread"><h2 class="muted">Recent kundlis</h2><a href="#saved">View all ${charts.length}</a></div>${chartList(charts.slice(0, 6))}` : '<p class="muted">Kundlis you save appear here.</p>'}`];
   },
@@ -118,30 +136,105 @@ const pages = {
   },
 
   palm(hand) {
-    if (!current || !['Left', 'Right'].includes(hand)) return missing();
+    if (!palmFor || !['Left', 'Right'].includes(hand)) return missing();
     return [`${hand} palm`, palmForm(hand), () => wirePalm(hand)];
+  },
+
+  palmistry() {
+    const people = new Map();
+    for (const p of savedPalms()) people.set(p.chart, { name: getChart(p.chart)?.name ?? p.name, hands: [...(people.get(p.chart)?.hands ?? []), p.hand] });
+    const charts = savedCharts();
+    return ['Palmistry', `${syncNotice()}<form id="whose" class="box stack narrow"><h2>New palm reading</h2>
+        ${charts.length ? `<label>Whose palm<select name="chart"><option value="">Someone without a kundli</option>${charts.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}, ${dateText(c.date)}</option>`).join('')}</select></label>` : ''}
+        <label id="whose-name">Name<input name="name" autocomplete="off" maxlength="100"></label><p class="bad" role="alert" id="problem"></p><div><button class="btn">Continue</button></div></form>
+      ${people.size ? `<h2 class="muted">Saved palms</h2><ul class="list">${[...people].map(([id, { name, hands }]) => `<li><a class="open" href="#hands/${encodeURIComponent(id)}"><span class="face" aria-hidden="true">${esc([...name][0]?.toUpperCase())}</span><span class="who"><b>${esc(name)}</b><span class="muted">${hands.length > 1 ? 'Both hands' : `${hands[0]} hand`}</span></span></a></li>`).join('')}</ul>` : '<p class="muted">Palms you save appear here.</p>'}`, () => {
+      const form = $('#whose'), { chart, name } = form.elements;
+      if (chart) chart.onchange = () => { $('#whose-name').hidden = Boolean(chart.value); };
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const known = getChart(chart?.value);
+        if (!known && !name.value.trim()) { $('#problem').textContent = 'Enter a name.'; return; }
+        const id = known?.id ?? crypto.randomUUID();
+        setPalmFor({ id, name: known?.name ?? name.value.trim(), from: 'hands' });
+        location.hash = `#hands/${id}`;
+      };
+    }];
+  },
+  hands(id) {
+    const known = getChart(id);
+    const name = known?.name ?? savedPalms().find((p) => p.chart === id)?.name ?? (palmFor?.id === id && palmFor.name);
+    if (!name) return missing();
+    setPalmFor({ id, name, from: 'hands' });
+    return [name, `<div class="stack narrow">${about('palms')}${panels.palms()}${known ? `<div><button class="btn line" data-act="open" data-id="${esc(id)}">Open kundli</button></div>` : ''}</div>`, showPalm];
+  },
+
+  vastu() {
+    const homes = savedHomes();
+    return ['Vastu', `${syncNotice()}<div><a class="btn" href="#flat/new">Check a home</a></div>
+      ${homes.length ? `<ul class="list">${homes.map((h) => { const { score } = judge(h); return `<li><a class="open" href="#flat/${encodeURIComponent(h.id)}"><span class="face" aria-hidden="true">${score ?? '–'}</span><span class="who"><b>${esc(h.name)} ${cloud(h)}</b><span class="muted">${esc(h.kind)}${score === null ? '' : `, ${verdict(score).toLowerCase()} (${score} of 100)`}</span></span></a></li>`; }).join('')}</ul>` : '<p class="muted">Check the vastu of a flat, house, plot or shop. The ones you save appear here.</p>'}`];
+  },
+  flat(id) {
+    if (id !== 'new') home = savedHomes().find((h) => h.id === id);
+    else if (!home || home.id) home = { id: '', name: '', kind: KINDS[0], shape: '', door: '', note: '' };
+    return home ? [home.id ? home.name : 'Check a home', homeForm(), wireHome] : missing();
   },
 
   async chart() {
     if (!current) return missing();
     const s = settings();
     const swe = await loadEngine();
-    const chart = castChart(swe, current, s);
-    const saved = current.id && getChart(current.id);
-    const shown = wide.matches && tab === 'lagna' ? 'navamsha' : tab;
-    return [current.name, `<div class="person row spread"><p class="muted">${dateText(current.date)} ${current.time} | ${esc(placeText(current))} UTC${formatOffset(current.offset)}</p>
-        <div class="row">${saved ? cloud(saved) : '<button class="btn small" data-act="save">Save</button>'}<a class="btn line small" href="#edit/${encodeURIComponent(current.id ?? '')}">Edit</a></div></div>
-      <div class="split">${wide.matches ? `<section aria-label="Lagna">${panels.lagna(chart, s)}</section>` : ''}
-        <div class="side"><div class="tabs" role="tablist">${TABS.filter(([id]) => !(wide.matches && id === 'lagna')).map(([id, label]) => `<button role="tab" data-act="tab" data-id="${id}" aria-selected="${id === shown}">${label}</button>`).join('')}</div>
-        <section role="tabpanel" aria-label="${TABS.find(([id]) => id === shown)[1]}" class="stack">${CHART_PANES.has(shown) ? '' : about(shown)}${panels[shown](chart, s, swe)}</section></div></div>`, () => {
-      const chosen = $('[role=tab][aria-selected=true]');
-      chosen.parentElement.scrollLeft = chosen.offsetLeft - (chosen.parentElement.clientWidth - chosen.offsetWidth) / 2;
-      if (shown === 'dasha') fillDashas(chart);
-      if (shown === 'transit') wireTransit(chart, s, swe);
-      if (shown === 'palms') showPalm();
+    if (!current.live) return [current.name, chartBody(swe, s), () => wireChart(swe, s)];
+    current = moment(current, current.at); // the clock has moved on
+    return [current.name, `<div class="stack narrow"><div class="from"><details id="where"><summary>${esc(current.city || placeText(current))} (change)</summary><div class="stack">
+          <label>City<input id="city" autocomplete="off" maxlength="100" placeholder="Type to search"></label><div id="cities" aria-live="polite"></div>
+          <div><button class="btn line small" data-act="here">Use my location</button></div></div></details><button class="btn line" id="sky-now">Now</button></div>
+        ${travelBox()}</div><div id="body" class="stack">${chartBody(swe, s)}</div>`, () => {
+      wireChart(swe, s);
+      wireTravel(() => current.at, (at) => {
+        current = moment(current, at);
+        sessionStorage.setItem('kundli.current', JSON.stringify(current));
+        const left = $('.side .tabs').scrollLeft;
+        $('#body').innerHTML = chartBody(swe, s);
+        wireChart(swe, s);
+        $('.side .tabs').scrollLeft = left;
+      });
+      wireCities($('#city'), $('#cities'), usePlace);
     }];
   },
 };
+function usePlace({ label, city = label, lat, lon }) {
+  const place = { city: city ?? '', lat, lon };
+  updateSettings({ place });
+  if (!current?.live) return;
+  show(moment(place, current.at));
+  render(true);
+}
+// A moment has no palms, and its transits are the chart itself.
+const tabsNow = () => TABS.filter(([id]) => !(current.live && ['palms', 'transit'].includes(id)));
+function shownTab() {
+  const open = tabsNow().some(([id]) => id === tab) ? tab : 'lagna';
+  return wide.matches && open === 'lagna' ? 'navamsha' : open;
+}
+function chartBody(swe, s) {
+  const chart = castChart(swe, current, s);
+  const saved = current.id && getChart(current.id);
+  const shown = shownTab();
+  if (shown === 'palms') setPalmFor({ id: current.id, name: current.name, from: 'chart' });
+  return `<div class="person row spread"><p class="muted">${dateText(current.date)} ${current.time} | ${esc(placeText(current))} UTC${formatOffset(current.offset)}</p>
+      <div class="row">${saved ? cloud(saved) : '<button class="btn small" data-act="save">Save</button>'}${current.live ? '' : `<a class="btn line small" href="#edit/${encodeURIComponent(current.id ?? '')}">Edit</a>`}</div></div>
+    <div class="split">${wide.matches ? `<section aria-label="Lagna">${panels.lagna(chart, s)}</section>` : ''}
+      <div class="side"><div class="tabs" role="tablist">${tabsNow().filter(([id]) => !(wide.matches && id === 'lagna')).map(([id, label]) => `<button role="tab" data-act="tab" data-id="${id}" aria-selected="${id === shown}">${label}</button>`).join('')}</div>
+      <section role="tabpanel" aria-label="${TABS.find(([id]) => id === shown)[1]}" class="stack">${CHART_PANES.has(shown) ? '' : about(shown)}${panels[shown](chart, s, swe)}</section></div></div>`;
+}
+function wireChart(swe, s) {
+  const chosen = $('[role=tab][aria-selected=true]');
+  chosen.parentElement.scrollLeft = chosen.offsetLeft - (chosen.parentElement.clientWidth - chosen.offsetWidth) / 2;
+  const shown = shownTab();
+  if (shown === 'palms') showPalm();
+  if (!['dasha', 'transit'].includes(shown)) return;
+  const chart = castChart(swe, current, s);
+  if (shown === 'dasha') fillDashas(chart); else wireTransit(chart, s, swe);
+}
 const missing = () => ['Not found', '<section class="box stack"><h2>This kundli is not on this device</h2><div><a class="btn" href="#saved">Saved horoscopes</a></div></section>'];
 
 const facts = (rows) => `<table class="facts"><tbody>${rows.map(([k, v]) => `<tr><th scope="row">${k}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table>`;
@@ -169,7 +262,7 @@ const degreeGrid = (points) => `<dl class="degrees">${points.map((p) => `<div><d
 
 const panels = {
   lagna: (chart, s) => `${chartView({ title: 'Lagna chart', about: 'lagna', style: s.style, first: signOf(chart.points[0].lon), points: everyone(chart), signOf: (p) => signOf(p.lon), full: true })}${LEGEND}
-    <div class="quick">${['planets', 'dasha', 'shodashvarga', 'panchang', 'ashtakvarga', 'transit'].map((id) => `<button data-act="tab" data-id="${id}">${TABS.find(([t]) => t === id)[1]}</button>`).join('')}</div>${degreeGrid(everyone(chart))}`,
+    <div class="quick">${['planets', 'dasha', 'shodashvarga', 'panchang', 'ashtakvarga', 'transit'].filter((id) => tabsNow().some(([t]) => t === id)).map((id) => `<button data-act="tab" data-id="${id}">${TABS.find(([t]) => t === id)[1]}</button>`).join('')}</div>${degreeGrid(everyone(chart))}`,
 
   navamsha: (chart, s) => vargaChart(chart, 9, s, 'Navamsha chart'),
   moon: (chart, s) => chartView({ title: 'Moon chart', about: 'moon', style: s.style, first: signOf(chart.points[2].lon), points: everyone(chart), signOf: (p) => signOf(p.lon) }),
@@ -183,12 +276,8 @@ const panels = {
   shodashvarga: (chart, s) => `<div class="all">${VARGAS.map(([n, name]) => `<figure><figcaption>D-${n} ${name}</figcaption>${vargaChart(chart, n, s, `D-${n} ${name}`)}</figure>`).join('')}</div>`,
 
   transit(chart, s, swe) {
-    const pick = (label, act, options, chosen) => `<div class="choice" role="group" aria-label="${label}">${options.map((x) => `<button data-act="${act}" data-id="${x}" aria-pressed="${x === chosen}">${x[0].toUpperCase()}${x.slice(1)}</button>`).join('')}</div>`;
     return `<div class="from">${pick('Count houses from', 'transit-from', ['Moon', 'Lagna'], transitFrom)}<button class="btn line" id="sky-now">Now</button></div>
-      <div class="travel stack">${pick('Move by', 'transit-unit', ['minute', 'hour', 'day', 'month', 'year'], transitUnit)}
-        <div class="when"><button class="btn line" data-step="-1">${ICONS.back}</button>
-          <input type="date" id="sky-date" aria-label="Date" min="1600-01-02" max="2399-12-30"><input type="time" id="sky-time" aria-label="Time">
-          <button class="btn line next" data-step="1">${ICONS.back}</button></div></div>
+      ${travelBox()}
       <div id="sky" class="stack">${skyView(chart, s, swe)}</div>
       <p class="muted">Date and time are by this device's clock. Positions are seen from the birthplace, with houses counted from the birth ${transitFrom}.</p>`;
   },
@@ -225,6 +314,12 @@ const panels = {
   dasha: () => '<div id="kept" class="stack"></div><h2 class="band">Vimshottari dasha</h2><p class="muted">Press and hold a period to save it for later. With a mouse, right-click it.</p><div class="dasha"></div>',
 };
 
+const pick = (label, act, options, chosen) => `<div class="choice" role="group" aria-label="${label}">${options.map((x) => `<button data-act="${act}" data-id="${x}" aria-pressed="${x === chosen}">${x[0].toUpperCase()}${x.slice(1)}</button>`).join('')}</div>`;
+const travelBox = () => `<div class="travel stack">${pick('Move by', 'transit-unit', ['minute', 'hour', 'day', 'month', 'year'], transitUnit)}
+  <div class="when"><button class="btn line" data-step="-1">${ICONS.back}</button>
+    <input type="date" id="sky-date" aria-label="Date" min="1600-01-02" max="2399-12-30"><input type="time" id="sky-time" aria-label="Time">
+    <button class="btn line next" data-step="1">${ICONS.back}</button></div></div>`;
+
 function spell(years) {
   const months = Math.floor(years * 12);
   return `${Math.floor(months / 12)}Y ${months % 12}M ${Math.floor((years * 12 - months) * 30)}D`;
@@ -233,19 +328,23 @@ function skyView(chart, s, swe) {
   const sky = castChart(swe, { ...nowIn(current.offset, transitAt ?? new Date()), lat: current.lat, lon: current.lon }, s);
   return `${chartView({ title: `Transits from ${transitFrom}`, about: 'transit', style: s.style, first: signOf(chart.points[transitFrom === 'Moon' ? 2 : 0].lon), points: everyone(sky), signOf: (p) => signOf(p.lon), full: true })}${LEGEND}${degreeGrid(everyone(sky))}`;
 }
+const wireTransit = (chart, s, swe) => wireTravel(() => transitAt, (at) => {
+  transitAt = at;
+  $('#sky').innerHTML = skyView(chart, s, swe);
+});
 // Fills in the date controls. They stay in place while the planets move, so focus and half-typed dates are kept.
-function wireTransit(chart, s, swe) {
+// now gives the time shown, or null for the clock; go shows another.
+function wireTravel(now, go) {
   const [date, time] = [$('#sky-date'), $('#sky-time')];
   const two = (n) => String(n).padStart(2, '0');
   const showTime = () => {
-    const at = transitAt ?? new Date();
+    const at = new Date(now() ?? Date.now());
     date.value = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
     time.value = `${two(at.getHours())}:${two(at.getMinutes())}`;
   };
   const move = (at) => {
     if (at && (at.getFullYear() < 1600 || at.getFullYear() > 2399)) return toast('Dates from 1600 to 2399 only.');
-    transitAt = at;
-    $('#sky').innerHTML = skyView(chart, s, swe);
+    go(at && +at);
   };
   showTime();
   for (const input of [date, time]) {
@@ -255,7 +354,7 @@ function wireTransit(chart, s, swe) {
   for (const b of document.querySelectorAll('[data-step]')) {
     const label = () => b.setAttribute('aria-label', `${b.dataset.step === '1' ? 'Next' : 'Previous'} ${transitUnit}`);
     label();
-    b.onclick = () => { move(stepTime(transitAt ?? new Date(), transitUnit, Number(b.dataset.step))); showTime(); };
+    b.onclick = () => { move(stepTime(new Date(now() ?? Date.now()), transitUnit, Number(b.dataset.step))); showTime(); };
     b.addEventListener('relabel', label);
   }
   $('#sky-now').onclick = () => { move(null); showTime(); };
@@ -266,7 +365,7 @@ function nowIn(offset, now = new Date()) {
 }
 
 const PALM_FIELDS = [['shape', 'Hand shape'], ['life', 'Life line'], ['head', 'Head line'], ['heart', 'Heart line'], ['fate', 'Fate line'], ['sun', 'Sun line'], ['mercury', 'Mercury line'], ['marriage', 'Marriage lines'], ['mounts', 'Mounts'], ['marks', 'Special marks'], ['note', 'Note']];
-const palmOf = (hand) => savedPalms().find((p) => current.id && p.chart === current.id && p.hand === hand);
+const palmOf = (hand) => savedPalms().find((p) => palmFor.id && p.chart === palmFor.id && p.hand === hand);
 function lineKey(palm) {
   const used = new Set(readTraces(palm.lines).map(([line]) => line));
   return used.size ? `<p class="legend">${LINES.map(([name, colour], i) => (used.has(i) ? `<span><i style="background:${colour}"></i>${name}</span>` : '')).join('')}</p>` : '';
@@ -440,8 +539,11 @@ async function wirePalm(hand) {
     e.preventDefault();
     const drawing = changed ? (dots ? await packDots(dots) : '') : saved?.drawing ?? '';
     try {
-      if (!current.id || !getChart(current.id)) show(saveChart(current));
-      savePalm({ ...Object.fromEntries([...new FormData(form)].filter(([field]) => field).map(([field, value]) => [field, value.trim()])), id: `${current.id}:${hand}`, chart: current.id, name: current.name, hand, drawing, lines: traces.length + marks.length ? JSON.stringify([...traces, ...marks]) : '' });
+      if (palmFor.from === 'chart' && !getChart(current.id)) {
+        keepCurrent();
+        setPalmFor({ id: current.id, name: current.name, from: 'chart' });
+      }
+      savePalm({ ...Object.fromEntries([...new FormData(form)].filter(([field]) => field).map(([field, value]) => [field, value.trim()])), id: `${palmFor.id}:${hand}`, chart: palmFor.id, name: palmFor.name, hand, drawing, lines: traces.length + marks.length ? JSON.stringify([...traces, ...marks]) : '' });
     } catch (err) {
       console.error(err);
       toast('Not saved: this device has no room left for the app.');
@@ -449,8 +551,8 @@ async function wirePalm(hand) {
     }
     navigator.storage?.persist?.();
     palmHand = hand;
-    tab = 'palms';
-    location.hash = '#chart';
+    if (palmFor.from === 'chart') tab = 'palms';
+    location.hash = palmFor.from === 'chart' ? '#chart' : `#hands/${encodeURIComponent(palmFor.id)}`;
     sync();
     toast(settings().link ? 'Palm saved. Backing up to your sheet.' : 'Palm saved on this device.');
   };
@@ -465,6 +567,85 @@ async function wirePalm(hand) {
 
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 // Saved periods, of every kundli or of the given ones; those that are over come last, folded.
+function homeForm() {
+  const options = (list, now, none) => `${none ? `<option value="">${none}</option>` : ''}${list.map((v) => `<option ${v === now ? 'selected' : ''}>${esc(v)}</option>`).join('')}`;
+  const door = readDoor(home.door);
+  return `<form id="home" class="vastu" novalidate><div class="stack">
+      <label>Name<input name="name" value="${esc(home.name)}" autocomplete="off" maxlength="100" placeholder="Flat 302, Green Park"></label>
+      <div class="two"><label>What is it<select name="kind">${options(KINDS, home.kind)}</select></label><label>Shape<select name="shape">${options(Object.keys(SHAPES), home.shape, 'Not set')}</select></label></div>
+      <section class="box stack"><h2>Directions</h2><p class="muted">Stand in the middle of the home, away from metal and appliances. Hold the phone flat and turn: the direction its top points to is shown here.</p>
+        <div class="row"><button type="button" class="btn line small" data-act="compass">Use compass</button><b id="heading" role="status"></b></div></section>
+      <div class="two"><label>Main door is on the<select name="wall">${['', 'North', 'East', 'South', 'West'].map((v) => `<option value="${v}" ${v === (door?.name ?? '') ? 'selected' : ''}>${v ? `${v} wall` : 'Not set'}</option>`).join('')}</select></label>
+        <label>Part of that wall<select name="part"><option value="">Not sure</option>${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<option ${n === door?.part ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      <p class="muted">For the part, stand inside facing the door. Divide the whole wall of the home into 8 equal parts and count from your left.</p></div>
+    <div class="stack"><h2>Rooms</h2><p class="muted">Divide the home into nine equal parts, with north at the top. Tap a part and tick what lies there. A large room can be in several parts.</p>
+      <div class="plan">${Object.entries(ZONES).map(([zone]) => `<button type="button" data-act="zone" data-id="${zone}"></button>`).join('')}</div>
+      <label>Note<textarea name="note" rows="3" maxlength="5000">${esc(home.note)}</textarea></label></div>
+    <div class="stack" id="verdict" aria-live="polite"></div>
+    <div class="stack"><p class="bad" role="alert" id="problem"></p><div class="row"><button class="btn">Save</button>${home.id ? '<button type="button" class="btn line" data-act="home-delete">Delete</button>' : ''}</div></div></form>`;
+}
+function showVerdict() {
+  for (const b of document.querySelectorAll('.plan button')) b.innerHTML = `<b>${ZONES[b.dataset.id][0]}</b>${roomsIn(home, b.dataset.id).map((r) => `<span>${esc(r)}</span>`).join('') || '<span class="muted">Add</span>'}`;
+  const { score, findings } = judge(home);
+  const group = (title, list) => (list.length ? `<h2>${title}</h2><ul class="findings">${list.map((f) => `<li class="box"><b>${esc(f.what)}: ${esc(f.where)}</b><span class="muted">${esc(f.why)}</span>${f.help ? `<span>${esc(f.help)}</span>` : ''}</li>`).join('')}</ul>` : '');
+  $('#verdict').innerHTML = score === null ? '<p class="muted">The result appears here as you fill this in.</p>' : `<div class="band row spread"><b>${verdict(score)}</b><b>${score} of 100</b></div>
+    ${group('Needs attention', findings.filter((f) => f.mark < 0.5))}${group('Acceptable', findings.filter((f) => f.mark >= 0.5 && f.mark < 0.8))}${group('Well placed', findings.filter((f) => f.mark >= 0.8))}
+    <p class="muted">Based on commonly taught vastu rules; schools differ. A kitchen, main bedroom, toilet or cut in a wrong place keeps the result at mixed or below. It judges only what you entered. Ask an engineer before changing walls, wiring or plumbing.</p>`;
+}
+function wireHome() {
+  const f = $('#home').elements;
+  $('#home').oninput = () => {
+    for (const name of ['name', 'kind', 'shape', 'note']) home[name] = f[name].value.trim();
+    home.door = f.wall.value && [f.wall.value, f.part.value].filter(Boolean).join(' ');
+    showVerdict();
+  };
+  $('#home').onsubmit = (e) => {
+    e.preventDefault();
+    $('#problem').textContent = home.name ? '' : 'Enter a name.';
+    if (!home.name) return f.name.focus();
+    home = saveHome({ ...home, score: String(judge(home).score ?? '') });
+    navigator.storage?.persist?.();
+    history.replaceState(null, '', `#flat/${home.id}`);
+    render(true);
+    toast(settings().link ? 'Saved. Backing up to your sheet.' : 'Saved on this device.');
+    sync();
+  };
+  showVerdict();
+}
+function pickRooms(zone) {
+  const box = $('#plan');
+  const here = roomsIn(home, zone);
+  box.innerHTML = `<form method="dialog" class="stack"><h2 id="plan-title">${ZONES[zone][0]}</h2><p class="muted">${ZONES[zone][1]}</p>
+    <div>${Object.keys(ROOMS).map((r) => `<label class="check"><input type="checkbox" value="${esc(r)}" ${here.includes(r) ? 'checked' : ''}>${esc(r)}</label>`).join('')}</div>
+    <div class="row"><button class="btn" value="save">Done</button><button class="btn line" value="">Cancel</button></div></form>`;
+  box.returnValue = '';
+  box.onclose = () => {
+    if (box.returnValue !== 'save') return;
+    home[zone] = [...box.querySelectorAll(':checked')].map((x) => x.value).join(', ');
+    showVerdict();
+  };
+  box.showModal();
+}
+async function readCompass() {
+  const out = $('#heading');
+  const none = 'No compass found here. Use a phone, or the direction shown on a map.';
+  const Sensor = window.DeviceOrientationEvent;
+  if (Sensor?.requestPermission && await Sensor.requestPermission().catch(() => '') !== 'granted') { out.textContent = 'The phone did not allow it.'; return; }
+  const type = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
+  let found = false;
+  const turn = (e) => {
+    if (!out.isConnected) return removeEventListener(type, turn);
+    const to = e.webkitCompassHeading ?? (e.absolute && e.alpha !== null ? (360 - e.alpha) % 360 : null);
+    if (to === null) return;
+    found = true;
+    const point = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'][Math.round(to / 45) % 8];
+    out.textContent = `${ZONES[point][0]}, ${Math.round(to) % 360}°`;
+  };
+  addEventListener(type, turn);
+  out.textContent = 'Reading…';
+  setTimeout(() => { if (!found) { removeEventListener(type, turn); out.textContent = none; } }, 2500);
+}
+
 function periodList(periods = savedPeriods()) {
   if (!periods.length) return '';
   const list = (some) => `<ul class="list">${some.map((p) => `<li><button class="open" data-act="period" data-id="${esc(p.id)}"><span class="who"><b>${esc(p.dasha)}${p.start <= today() && today() < p.end ? ' <span class="pill">Now</span>' : ''}</b><span class="muted">${esc(p.name)}, ${dateText(p.start)} – ${dateText(p.end)}</span>${p.note ? `<span>${esc(p.note)}</span>` : ''}${p.moved ? '<span class="bad">Its dates have changed. Open and save it to update them.</span>' : ''}</span></button></li>`).join('')}</ul>`;
@@ -491,7 +672,7 @@ function planPeriod(period) {
     if (act === 'save') {
       let { id, chart, name, dasha, start, end } = period;
       const fresh = !saved && !known;
-      if (fresh) { show(saveChart(current)); chart = current.id; id = `${chart}:${dasha}`; }
+      if (fresh) { keepCurrent(); ({ id: chart, name } = current); id = `${chart}:${dasha}`; }
       savePeriod({ id, chart, name, dasha, start, end, note: box.querySelector('textarea').value.trim() });
       navigator.storage?.persist?.();
       toast(settings().link ? 'Period saved. Backing up to your sheet.' : 'Period saved on this device.');
@@ -600,10 +781,32 @@ function birthForm(r) {
     <button class="btn big">${r.id ? 'Save changes' : 'Get horoscope'}</button></form>`;
 }
 
+// Lists the cities that match what is typed; chosen gets the one picked.
+function wireCities(input, box, chosen) {
+  let search = 0;
+  input.addEventListener('focus', () => loadCities().catch(() => {}), { once: true });
+  input.addEventListener('input', async () => {
+    const mine = ++search;
+    const found = await findCities(input.value).catch((err) => { box.textContent = err.message; return null; });
+    if (!found || mine !== search) return;
+    box.replaceChildren(...found.map((c) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = `${c.label} (${coordinate(c.lat, 'N', 'S')}, ${coordinate(c.lon, 'E', 'W')})`;
+      b.onclick = () => {
+        search++;
+        input.value = c.label;
+        box.replaceChildren();
+        chosen(c);
+      };
+      return b;
+    }));
+  });
+}
+
 function wireBirthForm(form) {
   const f = form.elements;
   let picked = false; // coordinates came from the city list
-  let search = 0;
   const findOffset = () => {
     const [lat, lon] = [parseCoordinate(f.lat.value), parseCoordinate(f.lon.value)];
     if (!(Math.abs(lat) < 90 && Math.abs(lon) <= 180) || !f.date.value || !f.time.value) return;
@@ -623,31 +826,17 @@ function wireBirthForm(form) {
     form.dataset.zone = '';
     $('#zone').textContent = 'Set by you. Changing the date, time or place fills it in again.';
   });
-  f.city.addEventListener('focus', () => loadCities().catch(() => {}), { once: true });
-  f.city.addEventListener('input', async () => {
-    if (picked) { // do not leave the old city's coordinates beside a new name
-      picked = false;
-      f.lat.value = f.lon.value = f.offset.value = form.dataset.zone = '';
-    }
-    const mine = ++search;
-    const found = await findCities(f.city.value).catch((err) => { $('#cities').textContent = err.message; return null; });
-    if (!found || mine !== search) return;
-    $('#cities').replaceChildren(...found.map((c) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = `${c.label} (${coordinate(c.lat, 'N', 'S')}, ${coordinate(c.lon, 'E', 'W')})`;
-      b.onclick = () => {
-        search++;
-        Object.assign(f.city, { value: c.label });
-        f.lat.value = c.lat;
-        f.lon.value = c.lon;
-        picked = true;
-        $('#cities').replaceChildren();
-        findOffset();
-        f.offset.focus();
-      };
-      return b;
-    }));
+  f.city.addEventListener('input', () => {
+    if (!picked) return; // do not leave the old city's coordinates beside a new name
+    picked = false;
+    f.lat.value = f.lon.value = f.offset.value = form.dataset.zone = '';
+  });
+  wireCities(f.city, $('#cities'), (c) => {
+    f.lat.value = c.lat;
+    f.lon.value = c.lon;
+    picked = true;
+    findOffset();
+    f.offset.focus();
   });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -676,7 +865,7 @@ function describeOptions() {
 }
 
 function linkSteps() {
-  return `<p>Every horoscope, dasha period and palm you save, and your descriptions, are copied to a Google Sheet that you own.</p>
+  return `<p>Every horoscope, dasha period, palm and vastu check you save, and your descriptions, are copied to a Google Sheet that you own.</p>
     <details><summary><b>First device: set up the sheet</b></summary><ol>
       <li>Create a blank sheet at <a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a> and give it a name.</li>
       <li>In the sheet, open <b>Extensions › Apps Script</b>.</li>
@@ -689,9 +878,9 @@ function linkSteps() {
     <form class="fields" id="link"><label>Web app URL or link code<input name="code" autocomplete="off" spellcheck="false"></label><p class="bad" role="alert" id="problem"></p><button class="btn">Link sheet</button></form>`;
 }
 function linkedCard() {
-  const waiting = [...savedCharts(), ...(syncState.oldScript ? [] : [...savedPeriods(), ...savedPalms(), ...Object.values(descriptions())])].filter((r) => r.dirty).length;
+  const waiting = [...savedCharts(), ...(syncState.oldScript ? [] : [...savedPeriods(), ...savedPalms(), ...savedHomes(), ...Object.values(descriptions())])].filter((r) => r.dirty).length;
   const state = syncState.running ? 'Backing up…' : waiting ? `${waiting} waiting to be sent.` : syncState.last ? (syncState.oldScript ? 'Your horoscopes are backed up.' : 'Everything is backed up.') : 'Linked.';
-  const update = syncState.oldScript ? `<div class="stack" role="alert"><p class="bad">Your palms, saved periods or descriptions are not backed up yet. The script in your sheet is an older version. To update it:</p><ol>
+  const update = syncState.oldScript ? `<div class="stack" role="alert"><p class="bad">Your vastu checks, palms, saved periods or descriptions are not backed up yet. The script in your sheet is an older version. To update it:</p><ol>
     <li>Copy the new script.<br><button class="btn line" data-act="copy-script">Copy script</button></li>
     <li>In your sheet, open <b>Extensions › Apps Script</b>, replace all the code with it and save.</li>
     <li>Choose <b>Deploy › Manage deployments</b>, press the pencil, set <b>Version</b> to <b>New version</b> and deploy. The address stays the same.</li>
@@ -732,7 +921,7 @@ const actions = {
   open(id) { show(getChart(id)); tab = 'lagna'; location.hash = '#chart'; },
   'palm-hand'(id) { palmHand = id; render(true).then(() => $(`[data-act="palm-hand"][data-id="${id}"]`)?.focus({ preventScroll: true })); },
   'palm-delete'() {
-    if (!confirm(`Delete the ${palmHand.toLowerCase()} palm of ${current.name}?${settings().link ? ' It stays in your sheet, marked Deleted.' : ' There is no backup, so this cannot be undone.'}`)) return;
+    if (!confirm(`Delete the ${palmHand.toLowerCase()} palm of ${palmFor.name}?${settings().link ? ' It stays in your sheet, marked Deleted.' : ' There is no backup, so this cannot be undone.'}`)) return;
     deletePalm(palmOf(palmHand));
     render(true);
     sync();
@@ -750,7 +939,7 @@ const actions = {
     sync();
   },
   save() {
-    show(saveChart(current));
+    keepCurrent();
     navigator.storage?.persist?.();
     toast(settings().link ? 'Saved. Backing up to your sheet.' : 'Saved on this device. Link a Google Sheet in Settings to back it up.');
     render();
@@ -766,15 +955,27 @@ const actions = {
     document.querySelectorAll('[data-act=transit-unit]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.id === id));
     document.querySelectorAll('[data-step]').forEach((b) => b.dispatchEvent(new Event('relabel')));
   },
-  // Needs a place: uses the one of the last kundli opened or saved.
+  // Uses the place chosen on that page, or that of the newest kundli, or New Delhi to begin with.
   now() {
-    const place = current ?? savedCharts()[0];
-    if (!place) return toast('Open or save a kundli first. The chart for now uses its place.');
-    const zone = tzLookup(place.lat, place.lon);
-    const offset = parseOffset(formatOffset((new Date(new Date().toLocaleString('en-US', { timeZone: zone })) - new Date(new Date().toLocaleString('en-US', { timeZone: 'UTC' }))) / 36e5));
-    show({ id: '', name: 'Now', gender: '', ...nowIn(offset), city: place.city, lat: place.lat, lon: place.lon, zone });
+    show(moment(settings().place ?? savedCharts()[0] ?? { city: 'New Delhi, Delhi, India', lat: 28.6358, lon: 77.2245 }, null));
     tab = 'lagna';
     location.hash = '#chart';
+  },
+  here() {
+    if (!navigator.geolocation) return toast('This device does not give its location. Search for your city.');
+    toast('Finding your location…');
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      usePlace({ lat: Number(coords.latitude.toFixed(4)), lon: Number(coords.longitude.toFixed(4)) });
+      toast('Using your location. It stays on this device.');
+    }, () => toast('Your location was not available. Search for your city.'), { timeout: 15000, maximumAge: 6e5 });
+  },
+  zone: (id) => pickRooms(id),
+  compass: () => readCompass(),
+  'home-delete'() {
+    if (!confirm(`Delete the vastu check of ${home.name}?${settings().link ? ' It stays in your sheet, marked Deleted.' : ' There is no backup, so this cannot be undone.'}`)) return;
+    deleteHome(savedHomes().find((h) => h.id === home.id));
+    location.hash = '#vastu';
+    sync();
   },
   sync: () => sync(),
   'copy-script'() {
@@ -807,7 +1008,7 @@ function sync() {
         if (changed) render(true); else if (badge) badge.outerHTML = cloud(saved);
         if (!changed) refreshKept();
       }
-    } else if (page === 'home' || (page === 'saved' && !$('#search')?.value)) render(true);
+    } else if (['home', 'vastu'].includes(page) || (page === 'saved' && !$('#search')?.value)) render(true);
     else if (page === 'settings' && settings().link && $('#notice')) {
       // Only these parts, so that writing a description is never interrupted.
       $('#notice').innerHTML = syncNotice();
@@ -830,10 +1031,10 @@ async function render(quiet) {
     [title, html] = ['Something went wrong', `<section class="box stack" role="alert"><p class="bad">${esc(err.message)}</p><div><button class="btn" onclick="location.reload()">Reload</button></div></section>`];
   }
   if (mine !== drawing) return;
-  const top = ['home', 'saved', 'new', 'settings'].includes(page) || !pages[page];
+  const top = ['home', 'saved', 'new', 'settings', 'palmistry', 'vastu'].includes(page) || !pages[page];
   document.body.dataset.page = page;
   $('#bar').innerHTML = `${top ? '' : `<button class="icon" id="back" aria-label="Back">${ICONS.back}</button>`}<h1>${esc(title)}</h1>`;
-  const place = { new: 'saved', edit: 'saved', chart: 'saved', palm: 'saved' }[page] ?? page;
+  const place = { new: 'saved', edit: 'saved', chart: current?.live ? 'home' : 'saved', palm: palmFor?.from === 'chart' ? 'saved' : 'home', palmistry: 'home', hands: 'home', vastu: 'home', flat: 'home' }[page] ?? page;
   $('#nav').innerHTML = [['home', 'Home', 'home'], ['saved', 'Kundli', 'kundli'], ['settings', 'Settings', 'settings']].map(([to, label, i]) => `<a href="#${to}" ${to === place ? 'aria-current="page"' : ''}>${ICONS[i]}${label}</a>`).join('');
   document.title = title === 'My Kundli' ? title : `${title} · My Kundli`;
   $('#page').innerHTML = html;

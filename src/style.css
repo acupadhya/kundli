@@ -57,7 +57,6 @@ h2.muted { font-size: 1rem; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .tiles > * { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 14px; border: 0; border-radius: 12px; background: var(--surface); color: var(--ink); text-align: left; text-decoration: none; line-height: 1.25; }
 .tiles > :hover, .quick button:hover { background: var(--raise); }
-.tiles > :last-child { grid-column: 1 / -1; }
 .tiles svg { color: var(--accent); }
 
 .list { list-style: none; margin: 0 -6px; padding: 0; }
@@ -163,8 +162,7 @@ ol { margin: 0; padding-left: 22px; display: grid; gap: 12px; }
   .narrow { max-width: 620px; }
   .tabs.even { max-width: 620px; }
   .hero, .tiles { max-width: 900px; }
-  .tiles { grid-template-columns: repeat(3, 1fr); }
-  .tiles > :last-child { grid-column: auto; }
+  .tiles { grid-template-columns: repeat(4, 1fr); }
   .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); column-gap: 28px; }
   #toast { bottom: 28px; }
 }
@@ -222,3 +220,15 @@ input[type=range] { width: 100%; height: 44px; margin: 0; }
 .spots li::before { content: counter(spot); min-width: 18px; text-align: right; color: var(--muted); }
 .spots button { flex: 1; display: grid; gap: 2px; min-height: 48px; align-content: center; padding: 8px 14px; border: 0; border-radius: 8px; background: var(--surface); text-align: left; overflow-wrap: anywhere; }
 .spots span { color: var(--muted); }
+#where summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); overflow-wrap: anywhere; }
+#body { min-width: 0; }
+.list a.open { color: var(--ink); text-decoration: none; }
+.vastu { display: grid; gap: 24px; align-items: start; }
+.plan { display: grid; grid-template-columns: repeat(3, 1fr); border: 1.5px solid var(--accent); }
+.plan button { display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 104px; padding: 8px; border: .75px solid var(--accent); background: var(--page); text-align: left; font-size: .85rem; line-height: 1.25; overflow-wrap: anywhere; outline-offset: -4px; }
+.plan button:hover { background: var(--surface); }
+.plan b { color: var(--accent); font-weight: 600; }
+.findings { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.findings li { display: grid; gap: 4px; }
+#plan .check { min-height: 44px; margin: 0; }
+@media (min-width: 800px) { .vastu { grid-template-columns: 1fr 1fr; gap: 32px 40px; } }

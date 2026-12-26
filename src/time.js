@@ -18,6 +18,9 @@ export function zoneOffset(zone, date, time) {
   return (fits ?? offsets[0]) / 36e5;
 }
 
+// The same for a moment in time.
+export const offsetAt = (zone, ms) => (wallClock(zone, ms) - Math.floor(ms / 1000) * 1000) / 36e5;
+
 export function formatOffset(hours) {
   const s = Math.round(Math.abs(hours) * 3600);
   const two = (n) => String(n).padStart(2, '0');

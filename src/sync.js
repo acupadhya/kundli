@@ -1,4 +1,5 @@
 import { formatOffset, parseOffset } from './time.js';
+import { readDoor } from './vastu.js';
 
 // Column order of the sheet; apps-script/Code.gs holds the same list.
 export const toRow = (r) => [r.id, r.name, r.gender, r.date, r.time, r.city, r.lat, r.lon, r.zone, `UTC${formatOffset(r.offset)}`, r.updated, r.status ?? ''].map(String);
@@ -26,6 +27,15 @@ export function fromPalmRow(row) {
   const palm = Object.fromEntries(PALM.map((field, i) => [field, String(row[i]).trim()]));
   if (!['Left', 'Right'].includes(palm.hand)) throw new Error('Enter its hand as Left or Right.');
   return palm;
+}
+
+// Order of the Vastu tab. Each zone lists its rooms, with commas between.
+const HOME = ['id', 'name', 'kind', 'shape', 'door', 'nw', 'n', 'ne', 'w', 'c', 'e', 'sw', 's', 'se', 'score', 'note', 'updated', 'status'];
+export const toHomeRow = (h) => HOME.map((field) => String(h[field] ?? ''));
+export function fromHomeRow(row) {
+  const home = Object.fromEntries(HOME.map((field, i) => [field, String(row[i]).trim()]));
+  if (home.door && !readDoor(home.door)) throw new Error('Enter its main door like East 3, or East.');
+  return home;
 }
 
 // Returns what is wrong with a record, or ''.
@@ -80,11 +90,11 @@ export function mergeDescriptions(local, rows) {
   return all;
 }
 
-export async function exchange({ url, key }, charts, periods, palms, descriptions) {
+export async function exchange({ url, key }, charts, periods, palms, homes, descriptions) {
   const response = await fetch(url, {
     method: 'POST',
     // A plain string body avoids a CORS preflight, which Apps Script cannot answer.
-    body: JSON.stringify({ key, rows: charts.filter((r) => r.dirty).map(toRow), periods: periods.filter((p) => p.dirty).map(toPeriodRow), palms: palms.filter((p) => p.dirty).map(toPalmRow), knownPalms: Object.fromEntries(palms.map((p) => [p.id, p.updated])), descriptions: Object.entries(descriptions).filter(([, d]) => d.dirty).map(([id, d]) => [id, d.name, d.text, d.updated]) }),
+    body: JSON.stringify({ key, rows: charts.filter((r) => r.dirty).map(toRow), periods: periods.filter((p) => p.dirty).map(toPeriodRow), palms: palms.filter((p) => p.dirty).map(toPalmRow), knownPalms: Object.fromEntries(palms.map((p) => [p.id, p.updated])), vastu: homes.filter((h) => h.dirty).map(toHomeRow), descriptions: Object.entries(descriptions).filter(([, d]) => d.dirty).map(([id, d]) => [id, d.name, d.text, d.updated]) }),
     credentials: 'omit',
     signal: AbortSignal.timeout(45000),
   });

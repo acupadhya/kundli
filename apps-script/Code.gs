@@ -1,5 +1,5 @@
 /**
- * Keeps a copy of saved horoscopes, saved dasha periods, palm readings and your descriptions in this Google Sheet.
+ * Keeps a copy of saved horoscopes, saved dasha periods, palm readings, vastu checks and your descriptions in this Google Sheet.
  * Anyone holding both this script's web address and the key below can read and change them. Keep both private.
  *
  * @OnlyCurrentDoc
@@ -10,6 +10,7 @@ const TABS = {
   Horoscopes: ['ID', 'Name', 'Gender', 'Date of birth', 'Time of birth', 'City', 'Latitude', 'Longitude', 'Time zone', 'UTC offset', 'Updated', 'Status'],
   Periods: ['ID', 'Name', 'Dasha', 'Starts', 'Ends', 'Note', 'Kundli ID', 'Updated', 'Status'],
   Palms: ['ID', 'Name', 'Hand', 'Hand shape', 'Life line', 'Head line', 'Heart line', 'Fate line', 'Sun line', 'Mercury line', 'Marriage lines', 'Mounts', 'Marks', 'Note', 'Drawing', 'Traced lines', 'Kundli ID', 'Updated', 'Status'],
+  Vastu: ['ID', 'Name', 'Kind', 'Shape', 'Main door', 'North-west', 'North', 'North-east', 'West', 'Centre', 'East', 'South-west', 'South', 'South-east', 'Score', 'Note', 'Updated', 'Status'],
   Descriptions: ['ID', 'Pane or chart', 'Description', 'Updated'],
 };
 const ID = 0, NAME = 1;
@@ -25,7 +26,7 @@ function doPost(e) {
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
     try {
-      return reply({ rows: sync('Horoscopes', request.rows), periods: sync('Periods', request.periods || []), palms: palms(request), descriptions: sync('Descriptions', request.descriptions || []) });
+      return reply({ rows: sync('Horoscopes', request.rows), periods: sync('Periods', request.periods || []), palms: palms(request), vastu: sync('Vastu', request.vastu || []), descriptions: sync('Descriptions', request.descriptions || []) });
     } finally {
       lock.releaseLock();
     }

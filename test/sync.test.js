@@ -5,7 +5,7 @@ import { standInSheet } from './stand-in-sheet.js';
 const memory = new Map();
 globalThis.localStorage = { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
-const { deleteChart, deletePeriod, describe, descriptions, getChart, saveChart, savedPalms, savePalm, savedPeriods, savePeriod, savedCharts, allCharts, syncNow, syncState, updateSettings } = await import('../src/store.js');
+const { deleteChart, deletePeriod, describe, descriptions, deleteHome, getChart, saveChart, savedHomes, saveHome, savedPalms, savePalm, savedPeriods, savePeriod, savedCharts, allCharts, syncNow, syncState, updateSettings } = await import('../src/store.js');
 
 let sheet, during, online, sent, answered;
 const sync = () => syncNow(() => {});
@@ -158,7 +158,7 @@ test('a description written while a sync is out is not lost', async () => {
 test('a sheet with the older script still backs up charts, and descriptions wait', async () => {
   const { fetch } = globalThis;
   globalThis.fetch = async (...args) => {
-    const { descriptions: _, periods, palms, ...older } = JSON.parse(await (await fetch(...args)).text());
+    const { descriptions: _, periods, palms, vastu, ...older } = JSON.parse(await (await fetch(...args)).text());
     return { text: async () => JSON.stringify(older) };
   };
   saveChart(birth);
@@ -226,4 +226,20 @@ test('palms are backed up, and their drawings are not sent again once both sides
   await sync();
   assert.equal(savedPalms().length, 0);
   assert.equal(sheet.tabs.Palms.cells[1][18], 'Deleted');
+});
+
+test('vastu checks are backed up, restored and deleted', async () => {
+  const home = { id: 'h1', name: 'Flat 302', kind: 'Flat', shape: 'Square', door: 'East 3', nw: 'Toilet', n: '', ne: 'Puja room, Living room', w: '', c: '', e: '', sw: '', s: '', se: 'Kitchen', score: '90', note: '' };
+  saveHome(home);
+  await sync();
+  otherDevice();
+  await sync();
+  const { updated, status, dirty, ...back } = savedHomes()[0];
+  assert.deepEqual(back, home);
+  assert.equal(dirty, false);
+  await pause();
+  deleteHome(savedHomes()[0]);
+  await sync();
+  assert.equal(savedHomes().length, 0);
+  assert.equal(sheet.tabs.Vastu.cells[1][17], 'Deleted');
 });

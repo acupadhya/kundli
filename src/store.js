@@ -1,14 +1,15 @@
-import { exchange, fromPalmRow, fromPeriodRow, merge, mergeDescriptions } from './sync.js';
+import { exchange, fromHomeRow, fromPalmRow, fromPeriodRow, merge, mergeDescriptions } from './sync.js';
 
 const CHARTS = 'kundli.charts';
 const PERIODS = 'kundli.periods';
 const PALMS = 'kundli.palms';
+const HOMES = 'kundli.homes';
 const DESCRIPTIONS = 'kundli.descriptions';
 const SETTINGS = 'kundli.settings';
 const read = (key, fallback) => JSON.parse(localStorage.getItem(key)) ?? fallback;
 const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
-export const settings = () => ({ theme: 'black', style: 'north', rules: 'jhora', ayanamsa: 'chitra', saveNew: true, link: null, scriptKey: '', ...read(SETTINGS, {}) });
+export const settings = () => ({ theme: 'black', style: 'north', rules: 'jhora', ayanamsa: 'chitra', saveNew: true, link: null, scriptKey: '', place: null, ...read(SETTINGS, {}) });
 export const updateSettings = (change) => write(SETTINGS, { ...settings(), ...change });
 
 function put(key, record) {
@@ -36,18 +37,24 @@ export const savedPeriods = () => kept(PERIODS).sort((a, b) => (a.start < b.star
 export const savePeriod = (period) => put(PERIODS, period);
 export const deletePeriod = (period) => savePeriod({ ...period, status: 'Deleted' });
 
-// One record for each hand of a kundli. shortcut: the browser keeps about 5 MB here, roughly 200 people
+// One record for each hand. chart is the kundli's ID, or the person's own ID when they have no kundli. shortcut: the browser keeps about 5 MB here, roughly 200 people
 // with both hands drawn; move to IndexedDB if that is ever too little.
 export const allPalms = () => read(PALMS, []);
 export const savedPalms = () => kept(PALMS);
 export const savePalm = (palm) => put(PALMS, palm);
 export const deletePalm = (palm) => savePalm({ ...palm, status: 'Deleted' });
 
+// Vastu checks.
+export const allHomes = () => read(HOMES, []);
+export const savedHomes = () => kept(HOMES).sort((a, b) => (a.updated < b.updated ? 1 : -1));
+export const saveHome = (home) => put(HOMES, home);
+export const deleteHome = (home) => saveHome({ ...home, status: 'Deleted' });
+
 // What the user wrote about each pane and chart.
 export const descriptions = () => read(DESCRIPTIONS, {});
 export const describe = (id, name, text) => write(DESCRIPTIONS, { ...descriptions(), [id]: { name, text, updated: new Date().toISOString(), dirty: true } });
 
-// oldScript: the sheet still runs a script from before periods, palms or descriptions existed.
+// oldScript: the sheet still runs a script from before periods, palms, vastu or descriptions existed.
 export const syncState = { running: false, error: '', problems: [], last: '', oldScript: false };
 let again = false;
 
@@ -65,7 +72,7 @@ export async function syncNow(onChange) {
     let passes = 0;
     do {
       again = false;
-      const answer = await exchange(link, allCharts(), allPeriods(), allPalms(), descriptions());
+      const answer = await exchange(link, allCharts(), allPeriods(), allPalms(), allHomes(), descriptions());
       if (settings().link?.url !== link.url) break; // unlinked meanwhile
       // Read again: a chart may have been edited while the request was out.
       const { merged, problems } = merge(allCharts(), answer.rows);
@@ -80,9 +87,14 @@ export async function syncNow(onChange) {
         write(PALMS, palms.merged);
         problems.push(...palms.problems);
       }
+      if (answer.vastu) {
+        const homes = merge(allHomes(), answer.vastu, fromHomeRow, 16);
+        write(HOMES, homes.merged);
+        problems.push(...homes.problems);
+      }
       if (answer.descriptions) write(DESCRIPTIONS, mergeDescriptions(descriptions(), answer.descriptions));
-      Object.assign(syncState, { error: '', problems, last: new Date().toISOString(), oldScript: !answer.palms || !answer.periods || !answer.descriptions });
-    } while ((again || allCharts().some((r) => r.dirty) || (!syncState.oldScript && [...allPeriods(), ...allPalms(), ...Object.values(descriptions())].some((d) => d.dirty))) && ++passes < 3);
+      Object.assign(syncState, { error: '', problems, last: new Date().toISOString(), oldScript: !answer.vastu || !answer.palms || !answer.periods || !answer.descriptions });
+    } while ((again || allCharts().some((r) => r.dirty) || (!syncState.oldScript && [...allPeriods(), ...allPalms(), ...allHomes(), ...Object.values(descriptions())].some((d) => d.dirty))) && ++passes < 3);
   } catch (err) {
     syncState.error = err instanceof TypeError || !navigator.onLine ? 'No connection to Google. Charts are safe on this device and will be sent later.' : err.name === 'TimeoutError' ? 'Google took too long to answer. It will be tried again.' : err.message;
   } finally {
