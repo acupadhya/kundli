@@ -1012,7 +1012,7 @@ const actions = {
     navigator.geolocation.getCurrentPosition(({ coords }) => {
       usePlace({ lat: Number(coords.latitude.toFixed(4)), lon: Number(coords.longitude.toFixed(4)) });
       toast('Using your location. It stays on this device.');
-    }, () => toast('Your location was not available. Search for your city.'), { timeout: 15000, maximumAge: 6e5 });
+    }, () => toast('Your location was not available. Search for your city.'), { timeout: 45000, maximumAge: 6e5 });
   },
   zone: (id) => pickRooms(id),
   door: (id) => pickDoor(id),
