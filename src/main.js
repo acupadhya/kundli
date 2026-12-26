@@ -4,7 +4,7 @@ import { drawChart, SHORT } from './chart-svg.js';
 import { findCities, loadCities } from './cities.js';
 import { almanac, AYANAMSAS, castChart, loadEngine, RULES } from './engine.js';
 import { ashtakavarga, bhavaOf, SIGN_LORDS, signOf, SIGNS, subLords, dashaSystems, varga, VARGAS } from './jyotish.js';
-import { BETWEEN, dialable, messageOf, readConsultation, writeConsultation } from './consult.js';
+import { BETWEEN, LEVELS, dialable, messageOf, readConsultation, writeConsultation } from './consult.js';
 import { nest } from './plans.js';
 import { matchKundlis } from './match.js';
 import { finder, OCCASIONS } from './muhurat.js';
@@ -879,7 +879,7 @@ function consultationList() {
   const rows = (nodes) => `<ul class="list given plans">${nodes.map(({ plan: c, inside }) => `<li>${inside.length ? foldButton(c.id, `Consultations inside ${c.heading || c.dashas.join(', ')}`) : ''}<label class="tick"><input type="checkbox" name="consultation" value="${esc(c.id)}" ${ticked.has(c.id) ? 'checked' : ''} aria-label="Choose ${esc(c.heading || c.dashas.join(', ') || dateText(c.given))}"></label>
       <button class="open" data-act="consult-edit" data-id="${esc(c.id)}"><span class="who"><b>${esc(c.heading || c.text.split('\n')[0])}</b>${c.parts.map((p) => `<span class="muted">${esc(partText(p))}</span>`).join('')}<span class="muted">Given ${dateText(c.given)}</span>${c.heading ? `<span>${esc(c.text)}</span>` : ''}</span></button>${inside.length && !folded.has(c.id) ? rows(inside) : ''}</li>`).join('')}</ul>`;
   return `<div class="row spread"><button class="btn" data-act="consult-new">Add consultation</button>${current.id && getChart(current.id) ? `<a href="#edit/${encodeURIComponent(current.id)}">${phone ? esc(phone) : 'Add phone number'}</a>` : ''}</div>
-    ${list.length ? `<p class="muted">Tick consultations to send them or combine them.</p>${rows(nest(list))}<div id="send"></div>`
+    ${list.length ? `<p class="muted">Tick one or more to send them in one message.</p>${rows(nest(list))}<div id="send"></div>`
     : '<p class="muted">No consultations yet. Add one here, or press and hold a period in Dasha.</p>'}`;
 }
 // The bar for what is ticked.
@@ -889,18 +889,16 @@ function drawSend() {
   for (const id of ticked) if (!all.some((c) => c.id === id)) ticked.delete(id);
   const list = all.filter((c) => ticked.has(c.id));
   const phone = phoneOf(current);
-  const text = (bold) => encodeURIComponent(messageOf(list, dateText, bold));
+  const text = (bold) => encodeURIComponent(messageOf(list, datesNow, dateText, bold));
   $('#send').innerHTML = !list.length ? '' : `<p role="status">${list.length} chosen.${phone ? '' : ' No phone number is saved, so you choose whom to send to.'}</p><div class="row">
     <a class="btn small" href="https://wa.me/${dialable(phone)}?text=${text(true)}" target="_blank" rel="noopener">WhatsApp</a><a class="btn line small" href="sms:${phone ? `+${dialable(phone)}` : ''}?body=${text(false)}">Message</a><button class="btn line small" data-act="consult-share">${window.KundliApp?.share || navigator.share ? 'Share' : 'Copy'}</button>
-    ${list.length > 1 ? '<button class="btn line small" data-act="consult-combine">Combine</button>' : ''}</div>`;
+  </div>`;
 }
 
 // Opens the box for a consultation. was: the saved record, when one is being changed.
-// combined: it is made from the ticked ones, and takes their place among the ticked.
-function consult({ was, combined, heading = '', text = '', given = today(), parts = [] }) {
+function consult({ was, heading = '', text = '', given = today(), parts = [] }) {
   const box = $('#plan');
   let chosen = parts, path = [];
-  const levels = ['Mahadasha', 'Antardasha', 'Pratyantar', 'Sookshma', 'Prana'];
   box.innerHTML = `<form method="dialog" class="stack"><h2 id="plan-title">${was ? 'Consultation' : 'New consultation'}</h2><p class="muted">For ${esc(current.name)}</p>
     <div id="chosen"></div><details id="more"><summary>Add a time period</summary><div class="stack" id="levels"></div></details>
     <label>Date of consultation<input type="date" name="given" required min="1600-01-01" max="2399-12-31" value="${given}"></label>
@@ -910,7 +908,7 @@ function consult({ was, combined, heading = '', text = '', given = today(), part
     <div class="row"><button class="btn" value="save">Save</button><button class="btn line" value="" formnovalidate>Cancel</button>${was ? '<button class="btn line" value="remove" formnovalidate>Remove</button>' : ''}</div></form>`;
   const draw = () => {
     $('#chosen').innerHTML = chosen.length ? `<ul class="list">${chosen.map((p, i) => `<li><span class="who">${esc(partText(p))}</span><button type="button" class="btn line small" data-drop="${i}" aria-label="Remove ${esc(p.dasha)}">✕</button></li>`).join('')}</ul>` : '<p class="muted">No time period: this is for its date only.</p>';
-    $('#levels').innerHTML = `${levels.slice(0, path.length + 1).map((label, i) => `<label>${label}<select data-level="${i}"><option value="">${i ? `All of ${esc(path[i - 1])}` : 'Choose'}</option>${periodsIn(path.slice(0, i)).map((p) => `<option value="${esc(p.name)}" ${p.name === path[i] ? 'selected' : ''}>${esc(p.name)}, ${dateText(p.start)} – ${dateText(p.end)}</option>`).join('')}</select></label>`).join('')}
+    $('#levels').innerHTML = `${LEVELS.slice(0, path.length + 1).map((label, i) => `<label>${label}<select data-level="${i}"><option value="">${i ? `All of ${esc(path[i - 1])}` : 'Choose'}</option>${periodsIn(path.slice(0, i)).map((p) => `<option value="${esc(p.name)}" ${p.name === path[i] ? 'selected' : ''}>${esc(p.name)}, ${dateText(p.start)} – ${dateText(p.end)}</option>`).join('')}</select></label>`).join('')}
       <div><button type="button" class="btn line small" id="add-part" ${path.length ? '' : 'disabled'}>Add this period</button></div>`;
   };
   draw();
@@ -935,7 +933,6 @@ function consult({ was, combined, heading = '', text = '', given = today(), part
       if (fresh) keepCurrent();
       const record = writeConsultation({ chart: current.id, name: current.name, ...fields, parts: chosen }, was);
       if (was && was.id !== record.id) { deletePeriod(was); if (ticked.delete(was.id)) ticked.add(record.id); }
-      if (combined) { ticked.clear(); ticked.add(record.id); }
       savePeriod(record);
       navigator.storage?.persist?.();
       toast(settings().link ? 'Saved in Consultations. Backing up to your sheet.' : 'Saved in Consultations on this device.');
@@ -1243,13 +1240,8 @@ const actions = {
   },
   'consult-new': () => consult({}),
   'consult-edit'(id) { consult({ was: savedPeriods().find((p) => p.id === id), ...consultations().find((c) => c.id === id) }); },
-  'consult-combine'() {
-    const list = consultations().filter((c) => ticked.has(c.id));
-    const parts = [...new Map(list.flatMap((c) => c.parts).map((p) => [p.dasha, p])).values()].sort((a, b) => (a.start < b.start ? -1 : 1));
-    consult({ combined: true, parts, text: list.map((c) => [c.heading, c.text].filter(Boolean).join('\n')).join('\n\n') });
-  },
   'consult-share'() {
-    const text = messageOf(consultations().filter((c) => ticked.has(c.id)), dateText);
+    const text = messageOf(consultations().filter((c) => ticked.has(c.id)), datesNow, dateText);
     if (window.KundliApp?.share) window.KundliApp.share(text);
     else if (navigator.share) navigator.share({ text }).catch(() => {}); // closed without sharing
     else copy(text, 'Copied. Paste it where you want to send it.');

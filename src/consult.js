@@ -23,12 +23,35 @@ export function writeConsultation({ chart, name, given, heading, text, parts }, 
   };
 }
 
-// The message: each period with its dates on a line, then the consultation from the next line.
-// date: how to write a date. bold: WhatsApp shows *words* in bold.
-export const messageOf = (list, date, bold) => list.map(({ parts, given, heading, text }) => [
-  ...(parts.length ? parts.map((p) => `${p.dasha} (${date(p.start)} - ${date(p.end)})`) : [date(given)]),
-  heading && (bold ? `*${heading}*` : heading), text,
-].filter(Boolean).join('\n')).join('\n\n');
+export const LEVELS = ['Mahadasha', 'Antardasha', 'Pratyantar', 'Sookshma', 'Prana'];
+
+// One message for all of them, in order of time. Each period is written level by level, with the dates of each:
+//   Mahadasha: Rahu (from - to)
+//   Antardasha: Mercury (from - to)
+// and the consultation starts on the next line. Levels that are the same as in the period before are not repeated.
+// datesOf: gives the dates of a dasha. date: how to write one. bold: WhatsApp shows *words* in bold.
+export function messageOf(list, datesOf, date, bold) {
+  const strong = (words) => (bold ? `*${words}*` : words);
+  const from = ({ parts, given }) => parts[0]?.start ?? given;
+  const to = ({ parts, given }) => parts[0]?.end ?? given;
+  let last = []; // the period written last
+  return [...list].sort((a, b) => (from(a) < from(b) ? -1 : from(a) > from(b) ? 1 : to(a) > to(b) ? -1 : 1)).map((c) => {
+    const lines = c.parts.flatMap((part) => {
+      const [, system = '', names] = part.dasha.match(/^(\w+: )?(.*)$/);
+      const path = names.split(' › ').map((_, i, all) => system + all.slice(0, i + 1).join(' › '));
+      let same = 0;
+      while (same < path.length - 1 && path[same] === last[same]) same++;
+      last = path;
+      return path.slice(same).map((dasha, i) => {
+        const { start, end } = { ...(dasha === part.dasha && part), ...datesOf(dasha) };
+        const level = `${system.replace(': ', ' ')}${LEVELS[same + i]}: ${dasha.split(' › ').at(-1).replace(system, '')}`;
+        return strong(level) + (start ? ` (${date(start)} - ${date(end)})` : '');
+      });
+    });
+    if (!lines.length) { lines.push(strong(date(c.given))); last = []; }
+    return [...lines, c.heading && strong(c.heading), c.text].filter(Boolean).join('\n');
+  }).join('\n\n');
+}
 
 // The number as WhatsApp wants it: country code first and digits only.
 // shortcut: a number without a country code is taken as Indian; ask for the country if people elsewhere are saved without one.
