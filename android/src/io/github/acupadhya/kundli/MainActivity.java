@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -49,7 +50,20 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Prompts());
         setContentView(web);
-        if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
+        if (isNewVersion() || state == null || web.restoreState(state) == null) web.loadUrl(HOME);
+    }
+
+    /** True once after each install. The page takes over its own new version only on Home, so the app then starts there. */
+    private boolean isNewVersion() {
+        try {
+            long now = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
+            SharedPreferences kept = getPreferences(MODE_PRIVATE);
+            if (kept.getLong("installed", 0) == now) return false;
+            kept.edit().putLong("installed", now).apply();
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
     }
 
     /** The page calls this with its theme colour. */
