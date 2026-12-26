@@ -3,6 +3,7 @@
   color-scheme: dark; accent-color: var(--fill);
 }
 :root[data-theme=midnight] { --accent: #7cc7ff; --fill: #7cc7ff; --on-fill: #04122b; --page: #071126; --surface: #11203f; --raise: #1b2f58; --ink: #f2f6ff; --muted: #a5b3cf; --line: #22365f; }
+:root[data-theme=knight] { --accent: #9fb0c4; --fill: #f2cf1d; --on-fill: #0c0e11; --page: #0c0e11; --surface: #1a1e24; --raise: #2a3039; --ink: #eef1f5; --muted: #a3acb8; --line: #2c333d; }
 :root[data-theme=white] { --accent: #b83a08; --fill: #b83a08; --on-fill: #fff; --page: #fff; --surface: #f3f3f5; --raise: #e6e6ea; --ink: #17171a; --muted: #5c5c64; --line: #dcdce1; --bad: #b3261e; color-scheme: light; }
 :root[data-theme=cream] { --accent: #8b1e2d; --fill: #8b1e2d; --on-fill: #fff; --page: #fbf4e6; --surface: #f3e7cf; --raise: #e9d9b9; --ink: #2b1c14; --muted: #6b5546; --line: #e0cfae; --bad: #a3180f; color-scheme: light; }
 * { box-sizing: border-box; }
@@ -212,3 +213,5 @@ input[type=range] { width: 100%; height: 44px; margin: 0; }
 .pens i, .legend i { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border: 1px solid var(--muted); border-radius: 50%; }
 @media (min-width: 800px) { .palm-edit { grid-template-columns: minmax(0, 420px) minmax(0, 460px); gap: 40px; } }
 [hidden] { display: none !important; }
+[data-theme=knight] :is(#nav a[aria-current], .cloud) { color: var(--fill); }
+[data-theme=knight] .kundli .la { fill: var(--fill); }
