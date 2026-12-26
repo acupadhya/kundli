@@ -5,7 +5,7 @@
 # Raise CODE for each release. Keep private/android.jks: updates must be signed with it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-CODE=3
+CODE=4
 ID=io.github.acupadhya.kundli; OUT=private/my-kundli.apk; EXTRA=()
 if [ "${1:-}" = test ]; then ID=$ID.test; OUT=private/my-kundli-test.apk; EXTRA=(--debug-mode); fi
 TOOLS="$ANDROID_HOME/build-tools/36.0.0"; JAR="$ANDROID_HOME/platforms/android-37.0/android.jar"
