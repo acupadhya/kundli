@@ -1071,8 +1071,9 @@ function linkedCard() {
     <li>In your sheet, open <b>Extensions › Apps Script</b>, replace all the code with it and save.</li>
     <li>Choose <b>Deploy › Manage deployments</b>, press the pencil, set <b>Version</b> to <b>New version</b> and deploy. The address stays the same.</li>
     <li>Come back here and press <b>Back up now</b>.</li></ol></div>` : '';
-  return `<p>${state}</p>${update}<div class="row"><button class="btn" data-act="sync" ${syncState.running ? 'disabled' : ''}>Back up now</button><button class="btn line" data-act="copy-link">Copy link code</button><button class="btn line" data-act="unlink">Unlink</button></div>
-    <p class="muted">Paste the link code into the app on your other device. Treat it like a password: it opens your saved birth details.</p>`;
+  return `<p>${state}</p>${update}<div class="row"><button class="btn" data-act="sync" ${syncState.running ? 'disabled' : ''}>Back up now</button></div>
+    <details><summary>Link another device, or unlink</summary><div class="stack"><p class="muted">Paste the link code into the app on your other device. Treat it like a password: it opens your saved birth details.</p>
+      <div class="row"><button class="btn line" data-act="copy-link">Copy link code</button><button class="btn line" data-act="unlink">Unlink</button></div></div></details>`;
 }
 
 function readLink(text) {
