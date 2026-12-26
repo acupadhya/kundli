@@ -1,0 +1,196 @@
+import test, { beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { standInSheet } from './stand-in-sheet.js';
+
+const memory = new Map();
+globalThis.localStorage = { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
+Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
+const { deleteChart, deletePeriod, describe, descriptions, getChart, saveChart, savedPeriods, savePeriod, savedCharts, allCharts, syncNow, syncState, updateSettings } = await import('../src/store.js');
+
+let sheet, during, online;
+const sync = () => syncNow(() => {});
+const rows = () => sheet.tabs.Horoscopes.cells.slice(1);
+const pause = () => new Promise((r) => setTimeout(r, 3)); // so that two edits get different times
+const birth = { name: 'Asha', gender: 'Female', date: '1990-05-05', time: '10:20:30', city: 'Pune', lat: 18.52, lon: 73.86, zone: 'Asia/Kolkata', offset: 5.5 };
+const otherDevice = () => { const kept = memory.get('kundli.settings'); memory.clear(); memory.set('kundli.settings', kept); };
+
+beforeEach(() => {
+  memory.clear();
+  sheet = standInSheet('secret');
+  during = undefined;
+  online = true;
+  globalThis.fetch = async (_, { body }) => {
+    if (!online) throw new TypeError('Failed to fetch');
+    const text = sheet.post(body);
+    during?.();
+    during = undefined;
+    return { text: async () => text };
+  };
+  updateSettings({ link: { url: 'x', key: 'secret' } });
+});
+
+test('a saved chart reaches the sheet and comes back on a new device', async () => {
+  const { id } = saveChart(birth);
+  await sync();
+  assert.deepEqual(rows()[0].slice(1, 10), ['Asha', 'Female', '1990-05-05', '10:20:30', 'Pune', '18.52', '73.86', 'Asia/Kolkata', 'UTC+05:30']);
+  assert.equal(getChart(id).dirty, false);
+  otherDevice();
+  await sync();
+  const { id: _, updated, status, dirty, ...back } = getChart(id);
+  assert.deepEqual(back, birth);
+});
+
+test('editing changes the same row, deleting keeps it marked', async () => {
+  const { id } = saveChart(birth);
+  await sync();
+  await pause();
+  saveChart({ ...getChart(id), name: 'Asha R' });
+  await sync();
+  assert.deepEqual(rows().map((r) => r[1]), ['Asha R']);
+  await pause();
+  deleteChart(id);
+  assert.equal(savedCharts().length, 0);
+  await sync();
+  assert.deepEqual(rows().map((r) => [r[1], r[11]]), [['Asha R', 'Deleted']]);
+  assert.equal(allCharts().length, 0);
+});
+
+test('offline charts wait and are sent later', async () => {
+  online = false;
+  saveChart(birth);
+  await sync();
+  assert.match(syncState.error, /No connection/);
+  assert.equal(savedCharts()[0].dirty, true);
+  online = true;
+  await sync();
+  assert.equal(syncState.error, '');
+  assert.equal(rows().length, 1);
+});
+
+test('an edit made while a sync is out is not lost', async () => {
+  const { id } = saveChart(birth);
+  await pause();
+  during = () => saveChart({ ...getChart(id), name: 'Newer' });
+  await sync();
+  assert.equal(getChart(id).name, 'Newer');
+  assert.equal(rows()[0][1], 'Newer');
+});
+
+test('a row removed by hand is backed up again', async () => {
+  saveChart(birth);
+  await sync();
+  sheet.tabs.Horoscopes.cells.splice(1, 1);
+  await sync();
+  assert.equal(rows().length, 1);
+});
+
+test('rows typed or edited in the sheet reach the app', async () => {
+  const { id } = saveChart(birth);
+  await sync();
+  const tab = sheet.tabs.Horoscopes;
+  await pause();
+  tab.cells[1][1] = 'Edited';
+  sheet.onEdit({ range: tab.getRange(2, 2) });
+  tab.cells[2] = ['', 'Typed', '', '2001-02-03', '04:05', '', '10', '20', '', '+01:00', '', ''];
+  await sync();
+  assert.equal(getChart(id).name, 'Edited');
+  assert.equal(savedCharts().find((r) => r.name === 'Typed').time, '04:05:00');
+  assert.ok(tab.cells[2][0]);
+});
+
+test('a spoiled row is reported and the good copy kept', async () => {
+  const { id } = saveChart(birth);
+  await sync();
+  sheet.tabs.Horoscopes.cells[1][3] = '5 May';
+  await sync();
+  assert.equal(getChart(id).date, '1990-05-05');
+  assert.match(syncState.problems[0], /Asha.*date of birth/);
+});
+
+test('more charts than the sheet has rows, and formula-like names', async () => {
+  for (let i = 0; i < 20; i++) saveChart({ ...birth, name: `=${i}+1` });
+  await sync();
+  assert.equal(rows().length, 20);
+  assert.ok(rows().every((r) => /^\d+\+1$/.test(r[1])));
+});
+
+test('a wrong key changes nothing', async () => {
+  updateSettings({ link: { url: 'x', key: 'guess' } });
+  saveChart(birth);
+  await sync();
+  assert.match(syncState.error, /key does not match/);
+  assert.equal(sheet.tabs.Horoscopes, undefined);
+  assert.equal(savedCharts()[0].dirty, true);
+});
+
+test('descriptions are backed up, edited, cleared and restored', async () => {
+  const text = 'Marriage, dharma\nand inner strength';
+  describe('navamsha', 'Navamsha', text);
+  describe('D-10', 'D-10 Dasamsa', 'Career');
+  await sync();
+  const cells = sheet.tabs.Descriptions.cells;
+  assert.deepEqual(cells.slice(1).map((r) => r.slice(0, 3)), [['navamsha', 'Navamsha', text], ['D-10', 'D-10 Dasamsa', 'Career']]);
+  assert.ok(Object.values(descriptions()).every((d) => !d.dirty));
+  await pause();
+  describe('D-10', 'D-10 Dasamsa', '');
+  cells[1][2] = 'Changed in the sheet';
+  sheet.onEdit({ range: sheet.tabs.Descriptions.getRange(2, 3) });
+  await sync();
+  assert.equal(cells[2][2], '');
+  otherDevice();
+  await sync();
+  assert.deepEqual([descriptions().navamsha.text, descriptions()['D-10'].text], ['Changed in the sheet', '']);
+  cells.splice(1, 1);
+  await sync();
+  assert.equal(cells.at(-1)[2], 'Changed in the sheet');
+});
+
+test('a description written while a sync is out is not lost', async () => {
+  describe('dasha', 'Dasha', 'Old');
+  await pause();
+  during = () => describe('dasha', 'Dasha', 'New');
+  await sync();
+  assert.equal(descriptions().dasha.text, 'New');
+  assert.equal(sheet.tabs.Descriptions.cells[1][2], 'New');
+});
+
+test('a sheet with the older script still backs up charts, and descriptions wait', async () => {
+  const { fetch } = globalThis;
+  globalThis.fetch = async (...args) => {
+    const { descriptions: _, periods, ...older } = JSON.parse(await (await fetch(...args)).text());
+    return { text: async () => JSON.stringify(older) };
+  };
+  saveChart(birth);
+  describe('dasha', 'Dasha', 'Periods');
+  await sync();
+  assert.deepEqual([syncState.oldScript, syncState.error, savedCharts()[0].dirty, descriptions().dasha.dirty], [true, '', false, true]);
+});
+
+test('saved periods are backed up, restored, edited, removed, and go with their kundli', async () => {
+  const { id } = saveChart(birth);
+  const period = { id: `${id}:Rahu › Mercury`, chart: id, name: 'Asha', dasha: 'Rahu › Mercury', start: '2030-01-02', end: '2032-07-21', note: 'Buy a house' };
+  savePeriod(period);
+  savePeriod({ ...period, id: `${id}:Jupiter`, dasha: 'Jupiter', start: '2029-01-01' });
+  await sync();
+  const { cells } = sheet.tabs.Periods;
+  assert.deepEqual(cells[1].slice(1, 6), ['Asha', 'Rahu › Mercury', '2030-01-02', '2032-07-21', 'Buy a house']);
+  otherDevice();
+  await sync();
+  assert.deepEqual(savedPeriods().map((p) => p.dasha), ['Jupiter', 'Rahu › Mercury']);
+  const { updated, status, dirty, ...back } = savedPeriods()[1];
+  assert.deepEqual(back, period);
+  await pause();
+  deletePeriod(savedPeriods()[0]);
+  savePeriod({ ...back, note: 'Rent' });
+  await sync();
+  assert.deepEqual(cells.slice(1).map((r) => [r[5], r[8]]), [['Rent', ''], ['Buy a house', 'Deleted']]);
+  cells[1][3] = 'soon';
+  await sync();
+  assert.match(syncState.problems[0], /Asha.*dates/);
+  assert.equal(savedPeriods()[0].start, '2030-01-02');
+  await pause();
+  deleteChart(id);
+  await sync();
+  assert.equal(savedPeriods().length, 0);
+  assert.equal(cells[1][8], 'Deleted');
+});

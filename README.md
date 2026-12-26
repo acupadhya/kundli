@@ -1,0 +1,62 @@
+# My Kundli
+
+A personal Vedic astrology app for phone and Windows. It works offline and backs up the horoscopes you save to a Google Sheet that you own.
+
+**Open it at https://acupadhya.github.io/kundli/**
+
+## Install
+
+- **Android:** open the address in Chrome, then menu › **Add to Home screen** › **Install**.
+- **iPhone:** open it in Safari, then Share › **Add to Home Screen**.
+- **Windows:** open it in Edge or Chrome and press the install icon in the address bar.
+
+The app holds no birth details of its own. What you save stays on your device and in your own sheet.
+
+## Link a Google Sheet
+
+The same steps, with a button that copies the script, are in the app under **Settings › Google Sheet backup**.
+
+1. Create a blank sheet at sheets.new.
+2. In the sheet, open **Extensions › Apps Script**.
+3. In the app, press **Copy script**. Replace the code in Apps Script with it and save.
+4. Choose **Deploy › New deployment**, type **Web app**, execute as **Me**, access **Anyone**.
+5. Allow it when Google asks. Google warns that the app is not verified because it is your own script.
+6. Paste the **Web app URL** into the app and press **Link sheet**.
+7. For a second device, press **Copy link code** and paste the code into Settings there.
+
+"Anyone" lets the app reach the script without a Google sign-in. The script answers only to requests that carry its private key, so keep the script and the link code to yourself.
+
+Dasha periods saved with a long press go to a tab named Periods. Your own descriptions of panes and charts, written in **Settings › Descriptions**, go to a tab named Descriptions.
+
+If the app says that the script in the sheet is older, copy the script again, replace the code in Apps Script, then choose **Deploy › Manage deployments**, edit, **New version**. The address and key stay the same.
+
+The sheet is a two-way backup. A corrected row is read back into the app, and the newest change wins. Deleted horoscopes stay in the sheet, marked Deleted.
+
+## Calculation rules
+
+Settings offers two sets, because the programs differ:
+
+| | Jagannatha Hora (default) | AstroSage |
+|---|---|---|
+| Ayanamsa | True Lahiri (Chitrapaksha) | Lahiri |
+| Chara karakas | 8 | 7 |
+| Sunrise | Centre of the Sun on the horizon | Edge of the Sun visible |
+| Ashtakavarga | Jagannatha Hora's points | AstroSage's points |
+
+Known difference: the D-2 and D-24 charts use the classic Parashara method, while Jagannatha Hora can be set to others.
+
+## Development
+
+    npm install
+    npm run cities    # rebuilds public/cities.tsv
+    npm test
+    npm run build     # writes dist/
+    npm run preview   # serves dist/
+
+`node test/serve.js 4180` serves `dist/` together with a stand-in for the Google Sheet at `/exec`, which runs the real `apps-script/Code.gs`.
+
+The website is the `gh-pages` branch, which holds the contents of `dist/`. `dist/` is a static site. Installing it on a phone needs an https address.
+
+## Licence
+
+AGPL-3.0, as required by Swiss Ephemeris. If you host the app, offer its source as well. Places come from GeoNames (CC BY 4.0).

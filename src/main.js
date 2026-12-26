@@ -1,0 +1,683 @@
+import tzLookup from '@photostructure/tz-lookup';
+import script from '../apps-script/Code.gs?raw';
+import { drawChart, SHORT } from './chart-svg.js';
+import { findCities, loadCities } from './cities.js';
+import { AYANAMSAS, castChart, loadEngine, RULES } from './engine.js';
+import { ashtakavarga, bhavaOf, SIGN_LORDS, signOf, SIGNS, subLords, subPeriods, varga, VARGAS } from './jyotish.js';
+import { deleteChart, deletePeriod, describe, descriptions, getChart, savedCharts, savedPeriods, saveChart, savePeriod, settings, syncNow, syncState, updateSettings } from './store.js';
+import { validate } from './sync.js';
+import { formatOffset, parseCoordinate, parseOffset, stepTime, zoneOffset } from './time.js';
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const icon = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const ICONS = {
+  home: icon('M3 11 12 4l9 7M5 10v10h14V10M10 20v-6h4v6'), kundli: icon('M4 4h16v16H4zM12 4l8 8-8 8-8-8z'),
+  settings: icon('M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4'), back: icon('M15 5l-7 7 7 7'), edit: icon('M4 20h4L19 9l-4-4L4 16z'), add: icon('M12 5v14M5 12h14'),
+  sheet: icon('M5 3h14v18H5zM5 9h14M5 15h14M11 9v12'), search: icon('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16 16l5 5'),
+  person: icon('M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 20c1-4 4-5 8-5s7 1 8 5'), date: icon('M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'), place: icon('M12 21c5-6 7-9 7-12a7 7 0 0 0-14 0c0 3 2 6 7 12M12 7v4'),
+  gender: icon('M9 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 10l7-7M14 3h5v5M9 17v4M7 19h4'), clock: icon('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2'),
+  cloud: icon('M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.500 4.300 4.300 0 0 0 7 18'), more: icon('M12 5v.01M12 12v.01M12 19v.01'),
+};
+const TABS = [
+  ['lagna', 'Lagna'], ['navamsha', 'Navamsha'], ['dasha', 'Dasha'], ['planets', 'Planets'], ['details', 'Birth details'], ['panchang', 'Panchang'], ['moon', 'Moon'],
+  ['chalit', 'Chalit'], ['chalit-table', 'Chalit table'], ['sub', 'Planets-sub'], ['ashtakvarga', 'Ashtakvarga'], ['karakamsha', 'Karakamsha'], ['swamsa', 'Swamsa'], ['transit', 'Transit'], ['shodashvarga', 'Shodashvarga'],
+];
+// Everything that can have a description. Lagna and navamsha share theirs with D-1 and D-9.
+const SAME = { 1: 'lagna', 9: 'navamsha' };
+const PANES = TABS.map(([id, label]) => [id, id === 'lagna' ? 'Lagna (D-1)' : id === 'navamsha' ? 'Navamsha (D-9)' : label]);
+const CHARTS = VARGAS.filter(([n]) => !SAME[n]).map(([n, name]) => [`D-${n}`, `D-${n} ${name}`]);
+// On a wide window the lagna chart always stays on the left, so it needs no tab.
+const wide = matchMedia('(min-width: 1000px)');
+
+// The chart on screen, which may not be saved. Kept for this window only, so a reload does not lose it.
+let current = JSON.parse(sessionStorage.getItem('kundli.current'));
+let tab = 'lagna';
+let describing = 'lagna';
+let transitFrom = 'Lagna';
+let transitAt = null; // null follows the clock
+let transitUnit = 'day';
+const show = (record) => {
+  current = record;
+  transitAt = null;
+  viewedFrom.clear();
+  sessionStorage.setItem('kundli.current', JSON.stringify(record));
+};
+
+let toastTimer;
+function toast(text) {
+  $('#toast').textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, 4500);
+}
+
+const dateText = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const coordinate = (x, plus, minus) => {
+  const minutes = Math.round(Math.abs(x) * 60);
+  return `${Math.floor(minutes / 60)}°${String(minutes % 60).padStart(2, '0')}′ ${x < 0 ? minus : plus}`;
+};
+const placeText = (r) => `${r.city ? `${r.city} · ` : ''}${coordinate(r.lat, 'N', 'S')}, ${coordinate(r.lon, 'E', 'W')}`;
+const degrees = (lon, within = 30) => {
+  const s = Math.floor((lon % within) * 3600);
+  const two = (n) => String(n).padStart(2, '0');
+  return `${two(Math.floor(s / 3600))}°${two(Math.floor(s / 60) % 60)}′${two(s % 60)}″`;
+};
+
+const cloudState = (r) => (!settings().link ? ['off', 'On this device only'] : r.dirty ? ['wait', 'Waiting to back up'] : ['ok', 'Backed up']);
+const cloud = (r) => { const [state, label] = cloudState(r); return `<span class="cloud ${state}" role="img" aria-label="${label}" title="${label}">${ICONS.cloud}</span>`; };
+const chartList = (charts) => `<ul class="list">${charts.map((r) => `<li>
+  <button class="open" data-act="open" data-id="${esc(r.id)}"><span class="face ${esc(r.gender.toLowerCase())}" aria-hidden="true">${esc([...r.name][0].toUpperCase())}</span><span class="who"><b>${esc(r.name)} ${cloud(r)}</b><span class="muted">${dateText(r.date)}, ${r.time}${r.city ? `, ${esc(r.city)}` : ''}</span></span></button>
+  <details class="menu"><summary class="icon" aria-label="More for ${esc(r.name)}">${ICONS.more}</summary><div><a href="#edit/${encodeURIComponent(r.id)}">Edit</a><button data-act="delete" data-id="${esc(r.id)}">Delete</button></div></details></li>`).join('')}</ul>`;
+
+const syncNotice = () => (syncState.error || syncState.problems.length ? `<div class="box stack" role="alert"><h2>Google Sheet backup needs attention</h2>${[syncState.error, ...syncState.problems].filter(Boolean).map((t) => `<p class="bad">${esc(t)}</p>`).join('')}<div><button class="btn line" data-act="sync">Try again</button></div></div>` : '');
+const kundliTabs = (page) => `<nav class="tabs even" aria-label="Kundli">${[['saved', 'Open kundli'], ['new', 'New kundli']].map(([to, label]) => `<a href="#${to}" ${to === page ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
+
+const pages = {
+  home() {
+    const charts = savedCharts();
+    return ['My Kundli', `${syncNotice()}
+      <a class="hero" href="#new"><span><b>New kundli</b><span>Lagna, navamsha, dasha, panchang and more</span></span><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M4 4H96V96H4ZL96 96M96 4L4 96M50 4L96 50L50 96L4 50Z"/></svg></a>
+      <nav class="tiles" aria-label="Shortcuts"><a href="#saved">${ICONS.kundli}Open kundli</a><button data-act="now">${ICONS.clock}Chart for now</button><a href="#settings">${ICONS.sheet}Google Sheet</a></nav>
+      <div id="kept" class="stack">${periodList()}</div>
+      ${charts.length ? `<div class="row spread"><h2 class="muted">Recent kundlis</h2><a href="#saved">View all ${charts.length}</a></div>${chartList(charts.slice(0, 6))}` : '<p class="muted">Kundlis you save appear here.</p>'}`];
+  },
+
+  saved() {
+    const charts = savedCharts();
+    return ['Kundli', `${kundliTabs('saved')}${syncNotice()}${charts.length
+      ? `<label class="search">${ICONS.search}<input type="search" id="search" autocomplete="off" placeholder="Search kundli by name or city" aria-label="Search kundli by name or city"></label><h2 class="muted">${charts.length} saved</h2><div id="found">${chartList(charts)}</div>`
+      : '<div class="box stack"><h2>Nothing saved yet</h2><p class="muted">Cast a kundli with Save ticked to keep it here.</p><div><a class="btn" href="#new">New kundli</a></div></div>'}`];
+  },
+
+  new: () => ['Kundli', `${kundliTabs('new')}${birthForm({ name: '', gender: '', date: '', time: '', city: '', lat: '', lon: '', zone: '', offset: '' })}`],
+  edit(id) {
+    const r = id ? getChart(id) : current;
+    return r ? ['Edit birth details', birthForm(r)] : missing();
+  },
+
+  settings() {
+    const s = settings();
+    const option = (value, label, chosen) => `<option value="${value}" ${value === chosen ? 'selected' : ''}>${label}</option>`;
+    return ['Settings', `<div class="stack narrow"><div id="notice">${syncNotice()}</div>
+      <section class="box stack"><h2>Google Sheet backup</h2><div id="backup" class="stack">${s.link ? linkedCard() : linkSteps()}</div></section>
+      <section class="box stack"><h2>Charts</h2>
+        <label>Chart style<select data-setting="style">${option('north', 'North Indian', s.style)}${option('south', 'South Indian', s.style)}</select></label>
+        <label>Calculation rules<select data-setting="rules">${Object.entries(RULES).map(([k, r]) => option(k, r.label, s.rules)).join('')}</select></label>
+        <p class="muted" id="rules-about">${RULES[s.rules].about}</p>
+        <label>Ayanamsa<select data-setting="ayanamsa">${Object.entries(AYANAMSAS).map(([k, [label]]) => option(k, label, s.ayanamsa)).join('')}</select></label></section>
+      <section class="box stack"><h2>Descriptions</h2><p class="muted">Write your own description for any pane or chart. It shows there for every kundli${s.link ? ' and is backed up to your sheet' : ''}.</p>
+        <label>Pane or chart<select id="describing">${describeOptions()}</select></label>
+        <label>Description<textarea id="description" rows="5" maxlength="5000">${esc(descriptions()[describing]?.text ?? '')}</textarea></label>
+        <p class="muted" id="described" role="status">Saved as you type.</p></section>
+      <p class="muted"><a href="https://github.com/acupadhya/kundli" target="_blank" rel="noopener">Source code</a> (AGPL). Calculations: Swiss Ephemeris. Places: GeoNames (CC BY 4.0). Not connected with Jagannatha Hora or AstroSage.</p></div>`];
+  },
+
+  async chart() {
+    if (!current) return missing();
+    const s = settings();
+    const swe = await loadEngine();
+    const chart = castChart(swe, current, s);
+    const saved = current.id && getChart(current.id);
+    const shown = wide.matches && tab === 'lagna' ? 'navamsha' : tab;
+    return [current.name, `<div class="person row spread"><p class="muted">${dateText(current.date)} ${current.time} | ${esc(placeText(current))} UTC${formatOffset(current.offset)}</p>
+        <div class="row">${saved ? cloud(saved) : '<button class="btn small" data-act="save">Save</button>'}<a class="btn line small" href="#edit/${encodeURIComponent(current.id ?? '')}">Edit</a></div></div>
+      <div class="split">${wide.matches ? `<section aria-label="Lagna">${panels.lagna(chart, s)}</section>` : ''}
+        <div class="side"><div class="tabs" role="tablist">${TABS.filter(([id]) => !(wide.matches && id === 'lagna')).map(([id, label]) => `<button role="tab" data-act="tab" data-id="${id}" aria-selected="${id === shown}">${label}</button>`).join('')}</div>
+        <section role="tabpanel" aria-label="${TABS.find(([id]) => id === shown)[1]}" class="stack">${CHART_PANES.has(shown) ? '' : about(shown)}${panels[shown](chart, s, swe)}</section></div></div>`, () => {
+      const chosen = $('[role=tab][aria-selected=true]');
+      chosen.parentElement.scrollLeft = chosen.offsetLeft - (chosen.parentElement.clientWidth - chosen.offsetWidth) / 2;
+      if (shown === 'dasha') fillDashas(chart);
+      if (shown === 'transit') wireTransit(chart, s, swe);
+    }];
+  },
+};
+const missing = () => ['Not found', '<section class="box stack"><h2>This kundli is not on this device</h2><div><a class="btn" href="#saved">Saved horoscopes</a></div></section>'];
+
+const facts = (rows) => `<table class="facts"><tbody>${rows.map(([k, v]) => `<tr><th scope="row">${k}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table>`;
+const table = (heads, rows) => `<div class="scroll"><table><thead><tr>${heads.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(([first, ...rest]) => `<tr><th scope="row">${first}</th>${rest.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const everyone = ({ points, outer }) => [...points, ...outer];
+const flags = (p) => { const f = (p.retrograde ? 'R' : '') + (p.combust ? 'C' : ''); return f ? ` <span class="muted">(${f})</span>` : ''; };
+const signName = (lon) => SIGNS[signOf(lon)];
+// The sign that holds the atmakaraka in the navamsha.
+const karakamsha = ({ points }) => varga(points.find((p) => p.karaka === 'AK').lon, 9);
+// Any sign can be made the first house of a chart, for looking only. Kept per chart until another kundli is opened.
+// These show their description below the chart, the others above their contents.
+const CHART_PANES = new Set(['lagna', 'navamsha', 'moon', 'chalit', 'karakamsha', 'swamsa', 'transit']);
+const about = (id) => { const text = descriptions()[id]?.text.trim(); return text ? `<p class="about">${esc(text)}</p>` : ''; };
+const drawn = new Map();
+const viewedFrom = new Map();
+function chartView(chart) {
+  drawn.set(chart.title, chart);
+  const from = viewedFrom.get(chart.title) ?? chart.first;
+  return `<div class="view" data-title="${chart.title}">${drawChart({ ...chart, first: from })}${from === chart.first ? '' : `<p class="row spread"><span>Viewed from ${SIGNS[from]}</span><button class="btn line small" data-act="view-from" data-id="${chart.first}">Reset</button></p>`}${about(chart.about)}</div>`;
+}
+const vargaChart = (chart, n, s, title) => chartView({ title, about: SAME[n] ?? `D-${n}`, style: s.style, first: varga(chart.points[0].lon, n), points: everyone(chart), signOf: (p) => varga(p.lon, n) });
+
+const LEGEND = '<p class="legend"><span>* Retrograde</span><span>^ Combust</span><span>□ Vargottama</span><span>↑ Exalted</span><span>↓ Debilitated</span></p>';
+const degreeGrid = (points) => `<dl class="degrees">${points.map((p) => `<div><dt>${SHORT[p.name]}</dt><dd>${degrees(p.lon)}</dd></div>`).join('')}</dl>`;
+
+const panels = {
+  lagna: (chart, s) => `${chartView({ title: 'Lagna chart', about: 'lagna', style: s.style, first: signOf(chart.points[0].lon), points: everyone(chart), signOf: (p) => signOf(p.lon), full: true })}${LEGEND}
+    <div class="quick">${['planets', 'dasha', 'shodashvarga', 'panchang', 'ashtakvarga', 'transit'].map((id) => `<button data-act="tab" data-id="${id}">${TABS.find(([t]) => t === id)[1]}</button>`).join('')}</div>${degreeGrid(everyone(chart))}`,
+
+  navamsha: (chart, s) => vargaChart(chart, 9, s, 'Navamsha chart'),
+  moon: (chart, s) => chartView({ title: 'Moon chart', about: 'moon', style: s.style, first: signOf(chart.points[2].lon), points: everyone(chart), signOf: (p) => signOf(p.lon) }),
+  chalit(chart, s) {
+    const first = signOf(chart.points[0].lon);
+    return `${chartView({ title: 'Chalit chart', about: 'chalit', style: s.style, first, points: everyone(chart), signOf: (p) => (first + bhavaOf(p.lon, chart.houses)) % 12 })}<p class="muted">Planets are placed by house (bhava), so some differ from the lagna chart.</p>`;
+  },
+  'chalit-table': (chart) => table(['Bhava', 'Begins', '', 'Middle', ''], chart.houses.map((h, i) => [i + 1, signName(h.begin), degrees(h.begin), signName(h.middle), degrees(h.middle)])),
+  karakamsha: (chart, s) => chartView({ title: 'Karakamsha chart', about: 'karakamsha', style: s.style, first: karakamsha(chart), points: everyone(chart).slice(1), signOf: (p) => signOf(p.lon), full: true }),
+  swamsa: (chart, s) => chartView({ title: 'Swamsa chart', about: 'swamsa', style: s.style, first: karakamsha(chart), points: everyone(chart).slice(1), signOf: (p) => varga(p.lon, 9) }),
+  shodashvarga: (chart, s) => `<div class="all">${VARGAS.map(([n, name]) => `<figure><figcaption>D-${n} ${name}</figcaption>${vargaChart(chart, n, s, `D-${n} ${name}`)}</figure>`).join('')}</div>`,
+
+  transit(chart, s, swe) {
+    const pick = (label, act, options, chosen) => `<div class="choice" role="group" aria-label="${label}">${options.map((x) => `<button data-act="${act}" data-id="${x}" aria-pressed="${x === chosen}">${x[0].toUpperCase()}${x.slice(1)}</button>`).join('')}</div>`;
+    return `<div class="from">${pick('Count houses from', 'transit-from', ['Moon', 'Lagna'], transitFrom)}<button class="btn line" id="sky-now">Now</button></div>
+      <div class="travel stack">${pick('Move by', 'transit-unit', ['minute', 'hour', 'day', 'month', 'year'], transitUnit)}
+        <div class="when"><button class="btn line" data-step="-1">${ICONS.back}</button>
+          <input type="date" id="sky-date" aria-label="Date" min="1600-01-02" max="2399-12-30"><input type="time" id="sky-time" aria-label="Time">
+          <button class="btn line next" data-step="1">${ICONS.back}</button></div></div>
+      <div id="sky" class="stack">${skyView(chart, s, swe)}</div>
+      <p class="muted">Date and time are by this device's clock. Positions are seen from the birthplace, with houses counted from the birth ${transitFrom}.</p>`;
+  },
+
+  planets: (chart) => table(['Planet', 'Sign', 'Degree', 'Nakshatra', 'Pada', 'Karaka'], everyone(chart).map((p) => [p.name + flags(p), signName(p.lon), degrees(p.lon), p.nakshatra.name, p.nakshatra.pada, p.karaka])) + '<p class="muted">R: retrograde. C: combust.</p>',
+  sub: (chart) => table(['Planet', 'Degree', 'SL', 'NL', 'SB', 'SS'], everyone(chart).map((p) => [p.name + flags(p), degrees(p.lon, 360), ...subLords(p.lon).map((l) => SHORT[l])])) + '<p class="muted">SL: sign lord. NL: nakshatra lord. SB: sub lord. SS: sub-sub lord.</p>',
+
+  details(chart, s) {
+    const [lagna, , moon] = chart.points;
+    const [balance] = chart.dashas;
+    return facts([
+      ['Name', current.name], ['Gender', current.gender || 'Not set'], ['Date', dateText(current.date)], ['Time', current.time], ['Place', placeText(current)], ['Time zone', `${current.zone ? `${current.zone}, ` : ''}UTC${formatOffset(current.offset)}`],
+      ['Lagna', signName(lagna.lon)], ['Lagna lord', SIGN_LORDS[signOf(lagna.lon)]], ['Rashi', signName(moon.lon)], ['Rashi lord', SIGN_LORDS[signOf(moon.lon)]], ['Nakshatra', `${moon.nakshatra.name} (${moon.nakshatra.pada})`],
+      ['Ayanamsa', `${AYANAMSAS[s.ayanamsa][0]} (${degrees(chart.ayanamsa)})`], ['Dasha balance', `${balance.lord} ${spell(balance.start + balance.years)}`],
+    ]);
+  },
+  panchang({ panchanga: p }) {
+    const left = ([name, part]) => `${name} (${(part * 100).toFixed(1)}% left)`;
+    const clock = (ms) => (ms ? new Date(ms + current.offset * 36e5).toISOString().slice(11, 19) : 'None on this day');
+    return facts([['Tithi', left(p.tithi)], ['Nakshatra', left(p.nakshatra)], ['Hindu day', p.vara], ['Yoga', left(p.yoga)], ['Karana', left(p.karana)], ['Sunrise', clock(p.sunrise)], ['Sunset', clock(p.sunset)]])
+      + '<p class="muted">The Hindu day begins at sunrise. What counts as sunrise follows the calculation rules in Settings.</p>';
+  },
+  ashtakvarga(chart, s) {
+    const rows = ashtakavarga(chart.points, s.rules === 'jhora');
+    return table(['Sign', ...rows.map((r) => SHORT[r.name]), 'Total'], SIGNS.map((name, i) => [name, ...rows.map((r) => r.signs[i]), `<b>${rows.reduce((sum, r) => sum + r.signs[i], 0)}</b>`]));
+  },
+  dasha: () => '<div id="kept" class="stack"></div><h2 class="band">Vimshottari dasha</h2><p class="muted">Press and hold a period to save it for later. With a mouse, right-click it.</p><div class="dasha"></div>',
+};
+
+function spell(years) {
+  const months = Math.floor(years * 12);
+  return `${Math.floor(months / 12)}Y ${months % 12}M ${Math.floor((years * 12 - months) * 30)}D`;
+}
+function skyView(chart, s, swe) {
+  const sky = castChart(swe, { ...nowIn(current.offset, transitAt ?? new Date()), lat: current.lat, lon: current.lon }, s);
+  return `${chartView({ title: `Transits from ${transitFrom}`, about: 'transit', style: s.style, first: signOf(chart.points[transitFrom === 'Moon' ? 2 : 0].lon), points: everyone(sky), signOf: (p) => signOf(p.lon), full: true })}${LEGEND}${degreeGrid(everyone(sky))}`;
+}
+// Fills in the date controls. They stay in place while the planets move, so focus and half-typed dates are kept.
+function wireTransit(chart, s, swe) {
+  const [date, time] = [$('#sky-date'), $('#sky-time')];
+  const two = (n) => String(n).padStart(2, '0');
+  const showTime = () => {
+    const at = transitAt ?? new Date();
+    date.value = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+    time.value = `${two(at.getHours())}:${two(at.getMinutes())}`;
+  };
+  const move = (at) => {
+    if (at && (at.getFullYear() < 1600 || at.getFullYear() > 2399)) return toast('Dates from 1600 to 2399 only.');
+    transitAt = at;
+    $('#sky').innerHTML = skyView(chart, s, swe);
+  };
+  showTime();
+  for (const input of [date, time]) {
+    input.onchange = () => { if (date.value && time.value && date.checkValidity()) move(new Date(`${date.value}T${time.value}`)); };
+    input.onblur = showTime;
+  }
+  for (const b of document.querySelectorAll('[data-step]')) {
+    const label = () => b.setAttribute('aria-label', `${b.dataset.step === '1' ? 'Next' : 'Previous'} ${transitUnit}`);
+    label();
+    b.onclick = () => { move(stepTime(transitAt ?? new Date(), transitUnit, Number(b.dataset.step))); showTime(); };
+    b.addEventListener('relabel', label);
+  }
+  $('#sky-now').onclick = () => { move(null); showTime(); };
+}
+function nowIn(offset, now = new Date()) {
+  const [date, time] = new Date(+now + offset * 36e5).toISOString().split('T');
+  return { date, time: time.slice(0, 8), offset };
+}
+
+const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+// Saved periods, of every kundli or of the given ones; those that are over come last, folded.
+function periodList(periods = savedPeriods()) {
+  if (!periods.length) return '';
+  const list = (some) => `<ul class="list">${some.map((p) => `<li><button class="open" data-act="period" data-id="${esc(p.id)}"><span class="who"><b>${esc(p.dasha)}${p.start <= today() && today() < p.end ? ' <span class="pill">Now</span>' : ''}</b><span class="muted">${esc(p.name)}, ${dateText(p.start)} – ${dateText(p.end)}</span>${p.note ? `<span>${esc(p.note)}</span>` : ''}${p.moved ? '<span class="bad">Its dates have changed. Open and save it to update them.</span>' : ''}</span></button></li>`).join('')}</ul>`;
+  const over = periods.filter((p) => p.end <= today());
+  const ahead = periods.filter((p) => p.end > today());
+  return `<h2 class="muted">Saved periods</h2>${ahead.length ? list(ahead) : ''}${over.length ? `<details class="over"><summary>Past (${over.length})</summary>${list(over)}</details>` : ''}`;
+}
+
+// Opens the box for saving a period, or for changing one that is saved.
+function planPeriod(period) {
+  const saved = savedPeriods().find((p) => p.id === period.id);
+  const known = period.chart && getChart(period.chart);
+  const box = $('#plan');
+  const elsewhere = known && !$('.dasha');
+  box.innerHTML = `<form method="dialog" class="stack"><h2 id="plan-title">${esc(period.dasha)}</h2><p class="muted">${esc(period.name)}, ${dateText(period.start)} – ${dateText(period.end)}</p>
+    <label>Note (optional)<textarea name="note" rows="4" maxlength="5000" placeholder="What do you plan for this time?">${esc(saved?.note ?? '')}</textarea></label>
+    ${saved || known ? '' : '<p class="muted">This also saves the kundli.</p>'}
+    <div class="row"><button class="btn" value="save" autofocus>${saved ? 'Save changes' : 'Save period'}</button><button class="btn line" value="">Cancel</button>${saved ? '<button class="btn line" value="remove">Remove</button>' : ''}${elsewhere ? '<button class="btn line" value="open">Open dasha</button>' : ''}</div></form>`;
+  box.returnValue = '';
+  box.onclose = () => {
+    const act = box.returnValue;
+    if (act === 'open') { show(known); tab = 'dasha'; location.hash = '#chart'; }
+    if (act === 'remove') deletePeriod(saved);
+    if (act === 'save') {
+      let { id, chart, name, dasha, start, end } = period;
+      const fresh = !saved && !known;
+      if (fresh) { show(saveChart(current)); chart = current.id; id = `${chart}:${dasha}`; }
+      savePeriod({ id, chart, name, dasha, start, end, note: box.querySelector('textarea').value.trim() });
+      navigator.storage?.persist?.();
+      toast(settings().link ? 'Period saved. Backing up to your sheet.' : 'Period saved on this device.');
+      if (fresh) render(true);
+    }
+    if (act === 'save' || act === 'remove') { refreshKept(); sync(); }
+  };
+  box.showModal();
+}
+
+// Fires on a long press, a right click or the menu key.
+let datesNow = () => ({}); // set for the kundli on screen
+let refreshKept = () => { if ($('#kept')) $('#kept').innerHTML = periodList(); };
+function onHold(box, run) {
+  let timer, from, held = false;
+  const stop = () => clearTimeout(timer);
+  const fire = (row) => { stop(); if (!$('#plan').open) run(row); };
+  box.addEventListener('pointerdown', (e) => {
+    const row = e.target.closest('[data-dasha]');
+    if (!row || e.button) return;
+    from = [e.clientX, e.clientY];
+    held = false;
+    stop();
+    timer = setTimeout(() => { held = true; navigator.vibrate?.(15); fire(row); }, 550);
+  });
+  box.addEventListener('pointermove', (e) => { if (from && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 10) stop(); });
+  for (const end of ['pointerup', 'pointercancel', 'pointerleave']) box.addEventListener(end, stop);
+  box.addEventListener('contextmenu', (e) => {
+    const row = e.target.closest('[data-dasha]');
+    if (!row) return;
+    e.preventDefault();
+    fire(row);
+  });
+  // Letting go after a long press must not also open or close the row.
+  box.addEventListener('click', (e) => { if (held) { held = false; e.preventDefault(); } }, true);
+}
+
+// Each level is worked out when it is opened; the periods running today start open.
+function fillDashas(chart) {
+  const isoDay = (years) => new Date(chart.dashaMs(years) + current.offset * 36e5).toISOString().slice(0, 10);
+  // The dates of a saved period by the present birth details and settings.
+  const datesOf = (dasha) => {
+    let p, list = chart.dashas;
+    for (const lord of dasha.split(' › ')) {
+      p = list.find((x) => x.lord === lord);
+      if (!p) return {};
+      list = subPeriods(p);
+    }
+    return { start: isoDay(p.start), end: isoDay(p.start + p.years) };
+  };
+  datesNow = datesOf;
+  const mine = () => savedPeriods().filter((p) => current.id && p.chart === current.id).map((p) => {
+    const dates = datesOf(p.dasha);
+    return { ...p, ...dates, moved: Boolean(dates.start) && (dates.start !== p.start || dates.end !== p.end) };
+  });
+  const mark = () => {
+    const names = new Set(mine().map((p) => p.dasha));
+    document.querySelectorAll('.dasha [data-dasha]').forEach((row) => row.classList.toggle('kept', names.has(row.dataset.dasha)));
+  };
+  refreshKept = () => {
+    if (!$('#kept')) return;
+    if (!$('.dasha')) { $('#kept').innerHTML = periodList(); return; }
+    $('#kept').innerHTML = periodList(mine());
+    mark();
+  };
+  onHold($('.dasha'), ({ dataset: { dasha } }) => planPeriod({ id: `${current.id}:${dasha}`, chart: current.id, name: current.name, dasha, ...datesOf(dasha) }));
+  const day = (ms) => new Date(ms + current.offset * 36e5).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const fill = (box, periods, depth, above = '') => {
+    for (const p of periods) {
+      const path = above + p.lord;
+      const start = chart.dashaMs(p.start);
+      const end = chart.dashaMs(p.start + p.years);
+      const now = start <= Date.now() && Date.now() < end;
+      const line = `<b>${p.lord}${now ? ' <span class="pill">Now</span>' : ''}</b><span>${day(start)} – ${day(end)}</span>`;
+      const item = document.createElement(depth === 3 ? 'div' : 'details');
+      if (depth === 3) {
+        item.className = `leaf ${now ? 'now' : ''}`;
+        item.tabIndex = 0;
+        item.dataset.dasha = path;
+        item.innerHTML = line;
+      } else {
+        item.innerHTML = `<summary class="${now ? 'now' : ''}" data-dasha="${path}">${line}</summary>`;
+        const open = () => { if (item.children.length === 1) { fill(item, subPeriods(p), depth + 1, `${path} › `); mark(); } };
+        item.addEventListener('toggle', () => item.open && open());
+        if (now) { open(); item.open = true; }
+      }
+      box.append(item);
+    }
+  };
+  fill($('.dasha'), chart.dashas, 1);
+  refreshKept();
+}
+
+function birthForm(r) {
+  const field = (name, body) => `<div class="field">${ICONS[name]}<div>${body}</div></div>`;
+  return `<form class="fields narrow" id="birth" data-id="${esc(r.id ?? '')}" data-zone="${esc(r.zone)}" novalidate>
+    ${field('person', `<label>Name<input name="name" value="${esc(r.name)}" autocomplete="off" maxlength="100"></label>`)}
+    ${field('date', `<div class="two"><label>Date of birth<input type="date" name="date" value="${esc(r.date)}" min="1600-01-01" max="2399-12-31"></label><label>Time of birth<input type="time" name="time" step="1" value="${esc(r.time)}"></label></div>`)}
+    ${field('place', `<div class="stack"><label>City (optional)<input name="city" value="${esc(r.city)}" autocomplete="off" maxlength="100" placeholder="Type to search"></label><div id="cities" aria-live="polite"></div>
+      <div class="two"><label>Latitude<input name="lat" value="${esc(r.lat)}" autocomplete="off" placeholder="32N5 or 32.08"></label><label>Longitude<input name="lon" value="${esc(r.lon)}" autocomplete="off" placeholder="76E16 or 76.27"></label></div>
+      <label>UTC offset at birth<input name="offset" value="${r.offset === '' ? '' : formatOffset(r.offset)}" autocomplete="off" placeholder="+05:30"></label>
+      <p class="muted" id="zone">${esc(r.zone ? `From ${r.zone}. Change it if your records differ.` : 'Filled in from the place and date.')}</p></div>`)}
+    ${field('gender', `<fieldset><legend>Gender</legend><div class="choice">${['Male', 'Female', 'Other'].map((g) => `<label><input type="radio" name="gender" value="${g}" ${g === r.gender ? 'checked' : ''}><span>${g}</span></label>`).join('')}</div></fieldset>`)}
+    ${r.id ? '' : `<label class="check"><input type="checkbox" name="save" ${settings().saveNew ? 'checked' : ''}>Save${settings().link ? ' and back up to my Google Sheet' : ' this kundli'}</label>`}
+    <p class="bad" role="alert" id="problem"></p>
+    <button class="btn big">${r.id ? 'Save changes' : 'Get horoscope'}</button></form>`;
+}
+
+function wireBirthForm(form) {
+  const f = form.elements;
+  let picked = false; // coordinates came from the city list
+  let search = 0;
+  const findOffset = () => {
+    const [lat, lon] = [parseCoordinate(f.lat.value), parseCoordinate(f.lon.value)];
+    if (!(Math.abs(lat) < 90 && Math.abs(lon) <= 180) || !f.date.value || !f.time.value) return;
+    const zone = tzLookup(lat, lon);
+    try {
+      f.offset.value = formatOffset(zoneOffset(zone, f.date.value, f.time.value));
+    } catch {
+      return; // a half-typed date, or a zone this browser does not know
+    }
+    form.dataset.zone = zone;
+    const early = f.date.value < '1910' ? ' Before about 1910 many places kept their own local time, so check this.' : '';
+    $('#zone').textContent = `From ${zone}, as it was on that date. Change it if your records differ.${early}`;
+  };
+  for (const name of ['date', 'time', 'lat', 'lon']) f[name].addEventListener('change', findOffset);
+  for (const name of ['lat', 'lon']) f[name].addEventListener('input', () => { picked = false; });
+  f.offset.addEventListener('input', () => {
+    form.dataset.zone = '';
+    $('#zone').textContent = 'Set by you. Changing the date, time or place fills it in again.';
+  });
+  f.city.addEventListener('focus', () => loadCities().catch(() => {}), { once: true });
+  f.city.addEventListener('input', async () => {
+    if (picked) { // do not leave the old city's coordinates beside a new name
+      picked = false;
+      f.lat.value = f.lon.value = f.offset.value = form.dataset.zone = '';
+    }
+    const mine = ++search;
+    const found = await findCities(f.city.value).catch((err) => { $('#cities').textContent = err.message; return null; });
+    if (!found || mine !== search) return;
+    $('#cities').replaceChildren(...found.map((c) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = `${c.label} (${coordinate(c.lat, 'N', 'S')}, ${coordinate(c.lon, 'E', 'W')})`;
+      b.onclick = () => {
+        search++;
+        Object.assign(f.city, { value: c.label });
+        f.lat.value = c.lat;
+        f.lon.value = c.lon;
+        picked = true;
+        $('#cities').replaceChildren();
+        findOffset();
+        f.offset.focus();
+      };
+      return b;
+    }));
+  });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!f.offset.value) findOffset();
+    const time = f.time.value.length === 5 ? `${f.time.value}:00` : f.time.value;
+    const record = { id: form.dataset.id, name: f.name.value.trim(), gender: f.gender.value, date: f.date.value, time, city: f.city.value.trim(), lat: parseCoordinate(f.lat.value), lon: parseCoordinate(f.lon.value), zone: form.dataset.zone, offset: parseOffset(f.offset.value) };
+    const problem = validate(record) || (record.gender ? '' : 'Choose a gender.');
+    $('#problem').textContent = problem;
+    if (problem) return;
+    // Without the tick a new kundli is only shown, and can still be saved from its page.
+    const keep = record.id ? Boolean(getChart(record.id)) : f.save.checked;
+    if (!record.id) updateSettings({ saveNew: keep });
+    show(keep ? saveChart(record) : record);
+    if (keep) navigator.storage?.persist?.();
+    tab = 'lagna';
+    location.hash = '#chart';
+    if (keep) sync();
+  });
+}
+
+// A tick marks what already has a description.
+function describeOptions() {
+  const written = descriptions();
+  const group = (label, list) => `<optgroup label="${label}">${list.map(([id, name]) => `<option value="${id}" ${id === describing ? 'selected' : ''}>${name}${written[id]?.text.trim() ? ' ✓' : ''}</option>`).join('')}</optgroup>`;
+  return group('Panes', PANES) + group('Shodashvarga charts', CHARTS);
+}
+
+function linkSteps() {
+  return `<p>Every horoscope and dasha period you save, and your descriptions, are copied to a Google Sheet that you own.</p>
+    <details><summary><b>First device: set up the sheet</b></summary><ol>
+      <li>Create a blank sheet at <a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a> and give it a name.</li>
+      <li>In the sheet, open <b>Extensions › Apps Script</b>.</li>
+      <li>Delete the code shown there, then paste this script and save.<br><button class="btn line" type="button" data-act="copy-script">Copy script</button></li>
+      <li>Choose <b>Deploy › New deployment</b>, then the type <b>Web app</b>.</li>
+      <li>Set <b>Execute as</b> to <b>Me</b> and <b>Who has access</b> to <b>Anyone</b>, then deploy.</li>
+      <li>Google asks you to allow it, and warns that the app is not verified because it is your own script. Choose <b>Advanced</b>, then go to the project. It asks for this one sheet only.</li>
+      <li>Copy the <b>Web app URL</b> and paste it below.</li></ol></details>
+    <p class="muted">On another device, paste the link code from the first one. The script holds a private key, so share neither the script nor the code, and do not give others edit access to the sheet.</p>
+    <form class="fields" id="link"><label>Web app URL or link code<input name="code" autocomplete="off" spellcheck="false"></label><p class="bad" role="alert" id="problem"></p><button class="btn">Link sheet</button></form>`;
+}
+function linkedCard() {
+  const waiting = [...savedCharts(), ...(syncState.oldScript ? [] : [...savedPeriods(), ...Object.values(descriptions())])].filter((r) => r.dirty).length;
+  const state = syncState.running ? 'Backing up…' : waiting ? `${waiting} waiting to be sent.` : syncState.last ? (syncState.oldScript ? 'Your horoscopes are backed up.' : 'Everything is backed up.') : 'Linked.';
+  const update = syncState.oldScript ? `<div class="stack" role="alert"><p class="bad">Your saved periods and descriptions are not backed up yet. The script in your sheet is an older version. To update it:</p><ol>
+    <li>Copy the new script.<br><button class="btn line" data-act="copy-script">Copy script</button></li>
+    <li>In your sheet, open <b>Extensions › Apps Script</b>, replace all the code with it and save.</li>
+    <li>Choose <b>Deploy › Manage deployments</b>, press the pencil, set <b>Version</b> to <b>New version</b> and deploy. The address stays the same.</li>
+    <li>Come back here and press <b>Back up now</b>.</li></ol></div>` : '';
+  return `<p>${state}</p>${update}<div class="row"><button class="btn" data-act="sync" ${syncState.running ? 'disabled' : ''}>Back up now</button><button class="btn line" data-act="copy-link">Copy link code</button><button class="btn line" data-act="unlink">Unlink</button></div>
+    <p class="muted">Paste the link code into the app on your other device. Treat it like a password: it opens your saved birth details.</p>`;
+}
+
+function readLink(text) {
+  const testing = ['localhost', '127.0.0.1'].includes(location.hostname);
+  const valid = (url) => (testing && url === `${location.origin}/exec`) || /^https:\/\/script\.google\.com\/(a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/.test(url);
+  if (valid(text)) return { url: text, key: settings().scriptKey };
+  try {
+    const [url, key] = JSON.parse(atob(text));
+    if (valid(url) && key) return { url, key };
+  } catch { /* not a link code */ }
+  return null;
+}
+
+async function copy(text, done) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(done);
+  } catch {
+    toast('The browser did not allow copying. Click the page and try again.');
+  }
+}
+
+const actions = {
+  'view-from'(id, el) {
+    const box = el.closest('.view');
+    const { title } = box.dataset;
+    const chart = drawn.get(title);
+    if (Number(id) === chart.first) viewedFrom.delete(title); else viewedFrom.set(title, Number(id));
+    box.outerHTML = chartView(chart);
+    $(`.view[data-title="${title}"] .pick[data-id="${id}"]`).focus({ preventScroll: true });
+  },
+  open(id) { show(getChart(id)); tab = 'lagna'; location.hash = '#chart'; },
+  period(id) {
+    const p = savedPeriods().find((x) => x.id === id);
+    planPeriod({ ...p, ...($('.dasha') && datesNow(p.dasha)) });
+  },
+  delete(id) {
+    const r = getChart(id);
+    const plans = savedPeriods().filter((p) => p.chart === id).length;
+    if (!confirm(`Delete ${r.name}${plans ? ` and ${plans} saved period${plans > 1 ? 's' : ''}` : ''} from this app?${settings().link ? ' It stays in your sheet, marked Deleted.' : ' There is no backup, so this cannot be undone.'}`)) return;
+    deleteChart(id);
+    render();
+    sync();
+  },
+  save() {
+    show(saveChart(current));
+    navigator.storage?.persist?.();
+    toast(settings().link ? 'Saved. Backing up to your sheet.' : 'Saved on this device. Link a Google Sheet in Settings to back it up.');
+    render();
+    sync();
+  },
+  tab(id) {
+    tab = id;
+    render(true).then(() => $(`[role=tab][data-id="${id}"]`)?.focus({ preventScroll: true }));
+  },
+  'transit-from'(id) { transitFrom = id; render(true).then(() => $(`[data-act="transit-from"][data-id="${id}"]`)?.focus({ preventScroll: true })); },
+  'transit-unit'(id) {
+    transitUnit = id;
+    document.querySelectorAll('[data-act=transit-unit]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.id === id));
+    document.querySelectorAll('[data-step]').forEach((b) => b.dispatchEvent(new Event('relabel')));
+  },
+  // Needs a place: uses the one of the last kundli opened or saved.
+  now() {
+    const place = current ?? savedCharts()[0];
+    if (!place) return toast('Open or save a kundli first. The chart for now uses its place.');
+    const zone = tzLookup(place.lat, place.lon);
+    const offset = parseOffset(formatOffset((new Date(new Date().toLocaleString('en-US', { timeZone: zone })) - new Date(new Date().toLocaleString('en-US', { timeZone: 'UTC' }))) / 36e5));
+    show({ id: '', name: 'Now', gender: '', ...nowIn(offset), city: place.city, lat: place.lat, lon: place.lon, zone });
+    tab = 'lagna';
+    location.hash = '#chart';
+  },
+  sync: () => sync(),
+  'copy-script'() {
+    // A linked sheet keeps its key, so other devices stay linked when its script is updated.
+    if (!settings().scriptKey) updateSettings({ scriptKey: settings().link?.key ?? crypto.randomUUID() + crypto.randomUUID() });
+    copy(script.replace('__KEY__', settings().link?.key ?? settings().scriptKey), 'Script copied. Paste it into Apps Script.');
+  },
+  'copy-link'() {
+    const { url, key } = settings().link;
+    copy(btoa(JSON.stringify([url, key])), 'Link code copied. Paste it into Settings on your other device.');
+  },
+  unlink() {
+    if (!confirm('Unlink the Google Sheet? Charts stay on this device and in the sheet, but new ones will not be backed up.')) return;
+    updateSettings({ link: null });
+    Object.assign(syncState, { error: '', problems: [], last: '', oldScript: false });
+    render();
+  },
+};
+
+function sync() {
+  return syncNow(() => {
+    // Refresh what shows backup state, but never a form being filled in.
+    const page = location.hash.slice(1).split('/')[0] || 'home';
+    if (page === 'chart') {
+      const saved = current?.id && getChart(current.id);
+      if (saved && !syncState.running) {
+        const changed = saved.updated !== current.updated;
+        show(saved);
+        const badge = $('.person .cloud');
+        if (changed) render(true); else if (badge) badge.outerHTML = cloud(saved);
+        if (!changed) refreshKept();
+      }
+    } else if (page === 'home' || (page === 'saved' && !$('#search')?.value)) render(true);
+    else if (page === 'settings' && settings().link && $('#notice')) {
+      // Only these parts, so that writing a description is never interrupted.
+      $('#notice').innerHTML = syncNotice();
+      $('#backup').innerHTML = linkedCard();
+      const box = $('#description');
+      if (document.activeElement !== box) box.value = descriptions()[describing]?.text ?? '';
+    }
+  });
+}
+
+let drawing = 0;
+async function render(quiet) {
+  const mine = ++drawing;
+  const [page, id] = (location.hash.slice(1) || 'home').split('/');
+  let title, html, after;
+  try {
+    [title, html, after] = await (pages[page] ?? pages.home)(id && decodeURIComponent(id));
+  } catch (err) {
+    console.error(err);
+    [title, html] = ['Something went wrong', `<section class="box stack" role="alert"><p class="bad">${esc(err.message)}</p><div><button class="btn" onclick="location.reload()">Reload</button></div></section>`];
+  }
+  if (mine !== drawing) return;
+  const top = ['home', 'saved', 'new', 'settings'].includes(page) || !pages[page];
+  document.body.dataset.page = page;
+  $('#bar').innerHTML = `${top ? '' : `<button class="icon" id="back" aria-label="Back">${ICONS.back}</button>`}<h1>${esc(title)}</h1>`;
+  const place = { new: 'saved', edit: 'saved', chart: 'saved' }[page] ?? page;
+  $('#nav').innerHTML = [['home', 'Home', 'home'], ['saved', 'Kundli', 'kundli'], ['settings', 'Settings', 'settings']].map(([to, label, i]) => `<a href="#${to}" ${to === place ? 'aria-current="page"' : ''}>${ICONS[i]}${label}</a>`).join('');
+  document.title = title === 'My Kundli' ? title : `${title} · My Kundli`;
+  $('#page').innerHTML = html;
+  after?.();
+  $('#back')?.addEventListener('click', () => history.back());
+  if ($('#birth')) wireBirthForm($('#birth'));
+  if (quiet !== true) scrollTo(0, 0);
+}
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (el) actions[el.dataset.act](el.dataset.id, el);
+});
+document.addEventListener('keydown', (e) => {
+  if (!e.target.matches('.pick') || !['Enter', ' '].includes(e.key)) return;
+  e.preventDefault();
+  actions['view-from'](e.target.dataset.id, e.target);
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'description') {
+    describe(describing, [...PANES, ...CHARTS].find(([id]) => id === describing)[1], e.target.value);
+    $('#described').textContent = 'Saved on this device.';
+  }
+  if (e.target.id !== 'search') return;
+  const text = e.target.value.trim().toLowerCase();
+  const found = savedCharts().filter((r) => `${r.name} ${r.city}`.toLowerCase().includes(text));
+  $('#found').innerHTML = found.length ? chartList(found) : '<p class="muted">No match.</p>';
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'describing') {
+    describing = e.target.value;
+    $('#description').value = descriptions()[describing]?.text ?? '';
+    $('#described').textContent = 'Saved as you type.';
+  }
+  if (e.target.id === 'description') {
+    $('#describing').innerHTML = describeOptions();
+    sync();
+  }
+  const { setting } = e.target.dataset;
+  if (!setting) return;
+  updateSettings({ [setting]: e.target.value });
+  if (setting === 'rules') { // each set of rules has its own usual ayanamsa
+    const { ayanamsa, about } = RULES[e.target.value];
+    updateSettings({ ayanamsa });
+    $('[data-setting=ayanamsa]').value = ayanamsa;
+    $('#rules-about').textContent = about;
+  }
+});
+// Close an open row menu when something else is clicked.
+document.addEventListener('click', (e) => document.querySelectorAll('.menu[open]').forEach((m) => { if (!m.contains(e.target)) m.open = false; }));
+wide.addEventListener('change', () => { if (location.hash === '#chart') render(true); });
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'link') return;
+  e.preventDefault();
+  const text = e.target.elements.code.value.trim();
+  const link = readLink(text);
+  if (!link?.key) {
+    $('#problem').textContent = link ? 'Use Copy script on this device first, or paste a link code from the device where you set up the sheet.' : 'That is not a web app URL (it ends in /exec) or a link code.';
+    return;
+  }
+  updateSettings({ link });
+  render();
+  await sync();
+  toast(syncState.error ? 'Linked, but the first backup failed. See the message above.' : 'Sheet linked and backed up.');
+});
+addEventListener('hashchange', () => render().then(() => $('#page').focus({ preventScroll: true })));
+addEventListener('online', sync);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && sync());
+render().then(sync);
+if (import.meta.env.PROD) navigator.serviceWorker?.register('./sw.js').catch(console.error);

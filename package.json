@@ -1,0 +1,23 @@
+{
+  "name": "vedic-chart-app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "scripts": {
+    "dev": "vite",
+    "cities": "node scripts/build-cities.js",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@photostructure/tz-lookup": "^11.8.0",
+    "swisseph-wasm": "^1.1.0"
+  },
+  "devDependencies": {
+    "all-the-cities": "^3.1.0",
+    "cities.json": "^1.1.67",
+    "vite": "^8.4.6"
+  }
+}
