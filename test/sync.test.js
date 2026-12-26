@@ -5,7 +5,7 @@ import { standInSheet } from './stand-in-sheet.js';
 const memory = new Map();
 globalThis.localStorage = { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
-const { deleteChart, deletePeriod, describe, descriptions, deleteHome, getChart, saveChart, savedHomes, saveHome, savedPalms, savePalm, savedPeriods, savePeriod, savedCharts, allCharts, syncNow, syncState, updateSettings } = await import('../src/store.js');
+const { deleteChart, deletePeriod, describe, descriptions, deleteHome, getChart, saveChart, savedHomes, saveHome, savedPalms, savePalm, savedPeriods, savePeriod, savedCharts, allCharts, settings, syncNow, syncState, updateSettings } = await import('../src/store.js');
 
 let sheet, during, online, sent, answered;
 const sync = () => syncNow(() => {});
@@ -242,4 +242,17 @@ test('vastu checks are backed up, restored and deleted', async () => {
   await sync();
   assert.equal(savedHomes().length, 0);
   assert.equal(sheet.tabs.Vastu.cells[1][17], 'Deleted');
+});
+
+test('AstroSage rules replace the old default once, and a later choice stays', () => {
+  const before = localStorage.getItem('kundli.settings');
+  const rules = () => [settings().rules, settings().ayanamsa];
+  localStorage.setItem('kundli.settings', JSON.stringify({ rules: 'jhora', ayanamsa: 'chitra', theme: 'cream' }));
+  assert.deepEqual([...rules(), settings().theme], ['astrosage', 'lahiri', 'cream']);
+  updateSettings({ rules: 'jhora' });
+  updateSettings({ ayanamsa: 'chitra' });
+  assert.deepEqual(rules(), ['jhora', 'chitra']);
+  localStorage.setItem('kundli.settings', JSON.stringify({ rules: 'jhora', ayanamsa: 'raman' }));
+  assert.deepEqual(rules(), ['jhora', 'raman']);
+  localStorage.setItem('kundli.settings', before ?? '{}');
 });

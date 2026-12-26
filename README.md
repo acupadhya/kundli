@@ -36,7 +36,7 @@ The sheet is a two-way backup. A corrected row is read back into the app, and th
 
 Settings offers two sets, because the programs differ:
 
-| | Jagannatha Hora (default) | AstroSage |
+| | Jagannatha Hora | AstroSage (default) |
 |---|---|---|
 | Ayanamsa | True Lahiri (Chitrapaksha) | Lahiri |
 | Chara karakas | 8 | 7 |
