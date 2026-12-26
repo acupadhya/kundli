@@ -59,12 +59,13 @@ export function karakas(planets, count = 8) {
 }
 
 // Splits a period into nine, starting from its own lord. Spans are in dasha years from birth.
-export function subPeriods({ lord, start, years }) {
-  const first = DASHA_LORDS.findIndex(([name]) => name === lord);
+export const subPeriods = (period) => split(DASHA_LORDS, DASHA_LORDS.findIndex(([name]) => name === period.lord), period);
+function split(order, first, { start, years }) {
+  const whole = order.reduce((sum, [, share]) => sum + share, 0);
   let at = start;
-  return DASHA_LORDS.map((_, i) => {
-    const [name, share] = DASHA_LORDS[(first + i) % 9];
-    const period = { lord: name, start: at, years: (years * share) / 120 };
+  return order.map((_, i) => {
+    const [lord, share] = order[(first + i) % order.length];
+    const period = { lord, start: at, years: (years * share) / whole };
     at += period.years;
     return period;
   });
@@ -75,6 +76,75 @@ export function vimshottari(moonLon) {
   const { index, elapsed } = nakshatra(moonLon);
   const [lord, years] = DASHA_LORDS[index % 9];
   return subPeriods({ lord, start: -elapsed * years, years: 120 });
+}
+
+// Repeats a round of periods to the age of 120. A later round is told apart by its name.
+function rounds(round) {
+  const all = [], length = round.reduce((sum, p) => sum + p.years, 0);
+  for (let n = 0; round[0].start + n * length < 120; n++) all.push(...round.map((p) => ({ ...p, start: p.start + n * length, name: n ? `${p.lord}, round ${n + 1}` : p.lord })));
+  return all.filter((p) => p.start < 120);
+}
+
+const YOGINIS = [['Mangala (Moon)', 1], ['Pingala (Sun)', 2], ['Dhanya (Jupiter)', 3], ['Bhramari (Mars)', 4], ['Bhadrika (Mercury)', 5], ['Ulka (Saturn)', 6], ['Siddha (Venus)', 7], ['Sankata (Rahu)', 8]];
+const yoginiParts = (p) => split(YOGINIS, YOGINIS.findIndex(([name]) => name === p.lord), p);
+function yogini(moonLon) {
+  const { index, elapsed } = nakshatra(moonLon);
+  const first = (index + 3) % 8;
+  return rounds(split(YOGINIS, first, { start: -elapsed * YOGINIS[first][1], years: 36 }));
+}
+
+// The lords of 108 years, each with the nakshatra, counted from Ardra as 0, where its part of the sky begins.
+const ASHTOTTARI = [['Sun', 6, 0], ['Moon', 15, 4], ['Mars', 8, 7], ['Mercury', 17, 11], ['Saturn', 10, 14], ['Jupiter', 19, 17], ['Rahu', 12, 20], ['Venus', 21, 24]];
+// Saturn's part holds Abhijit too, from the last quarter of Uttara Ashadha to a fifteenth of Sravana, so its four quarters are uneven.
+const SATURN_QUARTERS = [14, 15, 15.75, 16 + 1 / 15, 17];
+const ashtottariParts = (p) => split(ASHTOTTARI, ASHTOTTARI.findIndex(([name]) => name === p.lord), p);
+function ashtottari(moonLon) {
+  const x = (norm(moonLon) * 27 / 360 + 22) % 27;
+  const first = ASHTOTTARI.findLastIndex(([, , from]) => x >= from);
+  const [lord, years, from] = ASHTOTTARI[first];
+  let gone = (x - from) / ((ASHTOTTARI[first + 1]?.[2] ?? 27) - from);
+  if (lord === 'Saturn') {
+    const q = SATURN_QUARTERS.findLastIndex((begin) => x >= begin);
+    gone = (q + (x - SATURN_QUARTERS[q]) / (SATURN_QUARTERS[q + 1] - SATURN_QUARTERS[q])) / 4;
+  }
+  return rounds(split(ASHTOTTARI, first, { start: -gone * years, years: 108 }));
+}
+
+// Jaimini's Char dasha as K. N. Rao teaches it. A sign lasts as many years as its lord is signs away, or 12 with the lord in it.
+const FORWARD = new Set([0, 1, 2, 6, 7, 8]); // signs that count forward; the others count backward
+const CO_LORDS = { 7: ['Mars', 'Ketu'], 10: ['Saturn', 'Rahu'] };
+function charYears(sign, planets) {
+  const at = (name) => signOf(planets.find((p) => p.name === name).lon);
+  let lord = SIGN_LORDS[sign];
+  if (CO_LORDS[sign]) {
+    const away = CO_LORDS[sign].filter((name) => at(name) !== sign);
+    if (!away.length) return 12;
+    // With one lord in the sign the other counts. Otherwise the one with more company, then the one further into its sign.
+    const company = (name) => planets.filter((p) => signOf(p.lon) === at(name)).length;
+    const depth = (name) => planets.find((p) => p.name === name).lon % 30;
+    [lord] = away.sort((a, b) => company(b) - company(a) || depth(b) - depth(a));
+  }
+  const gap = FORWARD.has(sign) ? at(lord) - sign : sign - at(lord);
+  return ((gap + 11) % 12) + 1;
+}
+const charStep = (lagna) => (FORWARD.has((lagna + 8) % 12) ? 1 : -1); // the ninth sign from the lagna decides
+const signsFrom = (first, step) => SIGNS.map((_, i) => SIGNS[(first + step * i + 144) % 12]);
+
+// Every dasha system: its mahadashas, and how one of its periods divides. Spans are in years from birth.
+export function dashaSystems([lagna, ...planets]) {
+  const moon = planets.find((p) => p.name === 'Moon').lon;
+  const first = signOf(lagna.lon), step = charStep(first);
+  let at = 0;
+  const signs = signsFrom(first, step).map((lord) => {
+    const years = charYears(SIGNS.indexOf(lord), planets);
+    return { lord, start: (at += years) - years, years };
+  });
+  return {
+    vimshottari: { label: 'Vimshottari', about: 'Nine lords over 120 years, from the nakshatra of the Moon.', periods: vimshottari(moon), parts: subPeriods },
+    yogini: { label: 'Yogini', about: 'Eight yoginis over 36 years, from the nakshatra of the Moon. The round then repeats.', periods: yogini(moon), parts: yoginiParts },
+    char: { label: 'Char', about: "Jaimini's dasha of the signs, from the lagna, by K. N. Rao's method. Other schools count the years differently.", periods: rounds(signs), parts: (p) => split(signsFrom(SIGNS.indexOf(p.lord) + step, step).map((sign) => [sign, 1]), 0, p) },
+    ashtottari: { label: 'Ashtottari', about: 'Eight lords over 108 years, from the nakshatra of the Moon, counted from Ardra with Abhijit. Many use it only for certain births.', periods: ashtottari(moon), parts: ashtottariParts },
+  };
 }
 
 export const signOf = (lon) => Math.floor(norm(lon) / 30);

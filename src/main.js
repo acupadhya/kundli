@@ -3,7 +3,7 @@ import script from '../apps-script/Code.gs?raw';
 import { drawChart, SHORT } from './chart-svg.js';
 import { findCities, loadCities } from './cities.js';
 import { AYANAMSAS, castChart, loadEngine, RULES } from './engine.js';
-import { ashtakavarga, bhavaOf, SIGN_LORDS, signOf, SIGNS, subLords, subPeriods, varga, VARGAS } from './jyotish.js';
+import { ashtakavarga, bhavaOf, SIGN_LORDS, signOf, SIGNS, subLords, dashaSystems, varga, VARGAS } from './jyotish.js';
 import { HEIGHT, LINES, MARKS, packDots, paintPalm, readMarks, readPhoto, readTraces, unpackDots, WIDTH } from './palm.js';
 import { drawCreases } from './palm-lines.js';
 import { deleteChart, deleteHome, deletePalm, deletePeriod, describe, descriptions, getChart, savedCharts, savedHomes, savedPalms, savedPeriods, saveChart, saveHome, savePalm, savePeriod, settings, syncNow, syncState, updateSettings } from './store.js';
@@ -311,7 +311,7 @@ const panels = {
       ${palm ? `<p class="muted">Press and hold any part of the palm to mark it, for example a raised area. With a mouse, right-click it.</p><canvas class="palm" width="900" height="1200" role="img" aria-label="Drawing of the ${palmHand.toLowerCase()} palm"></canvas><ol class="spots"></ol>${lineKey(palm)}${facts(written.map(([field, label]) => [label, palm[field]]))}` : `<p class="muted">Nothing saved for the ${palmHand.toLowerCase()} palm yet.</p>`}
       <div class="row"><a class="btn ${palm ? 'line' : ''}" href="#palm/${palmHand}">${palm ? 'Edit' : 'Add'} ${palmHand.toLowerCase()} palm</a>${palm ? '<button class="btn line" data-act="palm-delete">Delete</button>' : ''}</div>`;
   },
-  dasha: () => '<div id="kept" class="stack"></div><h2 class="band">Vimshottari dasha</h2><p class="muted">Press and hold a period to save it for later. With a mouse, right-click it.</p><div class="dasha"></div>',
+  dasha: () => '<div id="kept" class="stack"></div><label>Dasha system<select data-setting="dasha"></select></label><p class="muted" id="dasha-about"></p><p class="muted">Press and hold a period to save it for later. With a mouse, right-click it.</p><div class="dasha"></div>',
 };
 
 const pick = (label, act, options, chosen) => `<div class="choice" role="group" aria-label="${label}">${options.map((x) => `<button data-act="${act}" data-id="${x}" aria-pressed="${x === chosen}">${x[0].toUpperCase()}${x.slice(1)}</button>`).join('')}</div>`;
@@ -712,7 +712,7 @@ function planPeriod(period) {
   box.returnValue = '';
   box.onclose = () => {
     const act = box.returnValue;
-    if (act === 'open') { show(known); tab = 'dasha'; location.hash = '#chart'; }
+    if (act === 'open') { updateSettings({ dasha: dashaOf(period.dasha)[0] }); show(known); tab = 'dasha'; location.hash = '#chart'; }
     if (act === 'remove') deletePeriod(saved);
     if (act === 'save') {
       let { id, chart, name, dasha, start, end } = period;
@@ -755,16 +755,27 @@ function onHold(box, run) {
   box.addEventListener('click', (e) => { if (held) { held = false; e.preventDefault(); } }, true);
 }
 
+// A saved period of another system starts with its name, as in "Yogini: Siddha (Venus) › Ulka (Saturn)".
+function dashaOf(path) {
+  const [, system = 'Vimshottari', names] = path.match(/^(?:(\w+): )?(.*)$/);
+  return [system.toLowerCase(), names.split(' › ')];
+}
+
 // Each level is worked out when it is opened; the periods running today start open.
 function fillDashas(chart) {
+  const systems = dashaSystems(chart.points);
+  const chosen = settings().dasha;
+  $('[data-setting=dasha]').innerHTML = Object.entries(systems).map(([id, { label }]) => `<option value="${id}" ${id === chosen ? 'selected' : ''}>${label}</option>`).join('');
+  $('#dasha-about').textContent = systems[chosen].about;
   const isoDay = (years) => new Date(chart.dashaMs(years) + current.offset * 36e5).toISOString().slice(0, 10);
   // The dates of a saved period by the present birth details and settings.
   const datesOf = (dasha) => {
-    let p, list = chart.dashas;
-    for (const lord of dasha.split(' › ')) {
-      p = list.find((x) => x.lord === lord);
+    const [system, names] = dashaOf(dasha);
+    let p, list = systems[system]?.periods ?? [];
+    for (const name of names) {
+      p = list.find((x) => (x.name ?? x.lord) === name);
       if (!p) return {};
-      list = subPeriods(p);
+      list = systems[system].parts(p);
     }
     return { start: isoDay(p.start), end: isoDay(p.start + p.years) };
   };
@@ -787,11 +798,12 @@ function fillDashas(chart) {
   const day = (ms) => new Date(ms + current.offset * 36e5).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const fill = (box, periods, depth, above = '') => {
     for (const p of periods) {
-      const path = above + p.lord;
+      const name = p.name ?? p.lord;
+      const path = above + name;
       const start = chart.dashaMs(p.start);
       const end = chart.dashaMs(p.start + p.years);
       const now = start <= Date.now() && Date.now() < end;
-      const line = `<b>${p.lord}${now ? ' <span class="pill">Now</span>' : ''}</b><span>${day(start)} – ${day(end)}</span>`;
+      const line = `<b>${name}${now ? ' <span class="pill">Now</span>' : ''}</b><span>${day(start)} – ${day(end)}</span>`;
       const item = document.createElement(depth === 3 ? 'div' : 'details');
       if (depth === 3) {
         item.className = `leaf ${now ? 'now' : ''}`;
@@ -800,14 +812,14 @@ function fillDashas(chart) {
         item.innerHTML = line;
       } else {
         item.innerHTML = `<summary class="${now ? 'now' : ''}" data-dasha="${path}">${line}</summary>`;
-        const open = () => { if (item.children.length === 1) { fill(item, subPeriods(p), depth + 1, `${path} › `); mark(); } };
+        const open = () => { if (item.children.length === 1) { fill(item, systems[chosen].parts(p), depth + 1, `${path} › `); mark(); } };
         item.addEventListener('toggle', () => item.open && open());
         if (now) { open(); item.open = true; }
       }
       box.append(item);
     }
   };
-  fill($('.dasha'), chart.dashas, 1);
+  fill($('.dasha'), systems[chosen].periods, 1, chosen === 'vimshottari' ? '' : `${systems[chosen].label}: `);
   refreshKept();
 }
 
@@ -1122,6 +1134,7 @@ document.addEventListener('change', (e) => {
   const { setting } = e.target.dataset;
   if (!setting) return;
   updateSettings({ [setting]: e.target.value });
+  if (setting === 'dasha') render(true).then(() => $('[data-setting=dasha]')?.focus({ preventScroll: true }));
   if (setting === 'theme') window.applyTheme();
   if (setting === 'rules') { // each set of rules has its own usual ayanamsa
     const { ayanamsa, about } = RULES[e.target.value];
