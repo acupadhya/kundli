@@ -1,4 +1,4 @@
-const CACHE = 'kundli-62833d342740';
+const CACHE = 'kundli-6387ced91ce0';
 const FILES = ["app.webmanifest","cities.tsv","icon-192.png","icon-512.png","index.html","assets/index-BHkGiDss.js","assets/index-BoRogmyg.css","assets/swisseph-1SQXIQVU.data","assets/swisseph-BqKK9TOX.wasm"];
 
 addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))));

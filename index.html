@@ -16,7 +16,8 @@
       try { theme = JSON.parse(localStorage.getItem('kundli.settings')).theme || theme; } catch { /* nothing saved yet */ }
       if (theme === 'device') theme = matchMedia('(prefers-color-scheme: light)').matches ? 'white' : 'black';
       document.documentElement.dataset.theme = theme;
-      document.querySelector('meta[name=theme-color]').content = { black: '#000000', midnight: '#071126', knight: '#0c0e11', white: '#ffffff', cream: '#fbf4e6' }[theme];
+      const colour = document.querySelector('meta[name=theme-color]').content = { black: '#000000', midnight: '#071126', knight: '#0c0e11', white: '#ffffff', cream: '#fbf4e6' }[theme];
+      window.KundliApp?.bars(colour); // the Android app colours the system bars
     }
     applyTheme();
   </script>
