@@ -1,5 +1,5 @@
-const CACHE = 'kundli-223ddb78c0b2';
-const FILES = ["app.webmanifest","cities.tsv","icon-192.png","icon-512.png","index.html","assets/index-DC7RV-vS.js","assets/index-W-XhH-ka.css","assets/swisseph-1SQXIQVU.data","assets/swisseph-BqKK9TOX.wasm"];
+const CACHE = 'kundli-3a569d011aad';
+const FILES = ["app.webmanifest","cities.tsv","icon-192.png","icon-512.png","index.html","assets/index-jRys4vi_.js","assets/index-W-XhH-ka.css","assets/swisseph-1SQXIQVU.data","assets/swisseph-BqKK9TOX.wasm"];
 
 addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))));
 addEventListener('activate', (e) => e.waitUntil((async () => {
