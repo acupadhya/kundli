@@ -13,10 +13,9 @@ const TABS = {
   Vastu: ['ID', 'Name', 'Kind', 'Shape', 'Main door', 'North-west', 'North', 'North-east', 'West', 'Centre', 'East', 'South-west', 'South', 'South-east', 'Score', 'Note', 'Updated', 'Status'],
   Descriptions: ['ID', 'Pane or chart', 'Description', 'Updated'],
 };
-// The user's own plans, for looking back. The app fills in the first of these; the last two are written in the sheet by hand.
+// The user's own plans, for looking back. All of it is written in the app.
 const PLANS = 'My plans';
-const PLANNED = ['ID', 'Dasha', 'Starts', 'Ends', 'My plan', 'Status'];
-const BY_HAND = ['What I did', 'How it went'];
+const PLANNED = ['ID', 'Dasha', 'Starts', 'Ends', 'What I predicted', 'What happened', 'Status'];
 const ID = 0, NAME = 1;
 
 function doGet() {
@@ -32,7 +31,7 @@ function doPost(e) {
     try {
       const answer = { rows: sync('Horoscopes', request.rows), periods: sync('Periods', request.periods || []), palms: palms(request), vastu: sync('Vastu', request.vastu || []), descriptions: sync('Descriptions', request.descriptions || []) };
       myPlans(answer.periods, answer.descriptions);
-      answer.plans = true;
+      answer.plans = 2; // the version of that tab
       return reply(answer);
     } finally {
       lock.releaseLock();
@@ -48,7 +47,8 @@ function palms(request) {
   return sync('Palms', request.palms || []).map((row) => (known[row[ID]] && known[row[ID]] === row[TABS.Palms.indexOf('Updated')] ? [row[ID]] : row));
 }
 
-// Copies the saved periods of the user's own kundli to their own tab. Rows are never removed, and what is written there by hand is never touched.
+// Copies the saved periods of the user's own kundli to their own tab. Rows are never removed.
+// What happened is kept in Descriptions, with the ID outcome:<ID of the period>.
 // Columns are found by their headings, so they can be moved and more can be added.
 function myPlans(periods, descriptions) {
   const mark = descriptions.filter((row) => row[ID] === 'self')[0];
@@ -58,17 +58,27 @@ function myPlans(periods, descriptions) {
   if (!sheet) {
     if (!self) return;
     sheet = book.insertSheet(PLANS);
-    writeRows(sheet, 1, 0, [PLANNED.concat(BY_HAND)]);
+    writeRows(sheet, 1, 0, [PLANNED]);
     sheet.setFrozenRows(1);
-    sheet.getRange(1, 1, sheet.getMaxRows(), PLANNED.length + BY_HAND.length).setNumberFormat('@').setWrap(true).setVerticalAlignment('top');
+    sheet.getRange(1, 1, sheet.getMaxRows(), PLANNED.length).setNumberFormat('@').setWrap(true).setVerticalAlignment('top');
     sheet.setColumnWidth(2, 200);
-    sheet.setColumnWidths(5, 1, 320);
-    sheet.setColumnWidths(7, 2, 320);
+    sheet.setColumnWidths(5, 2, 320);
     sheet.hideColumns(1);
+    // Sheets then warns before an edit. The owner cannot be shut out entirely, but the next backup puts the app's words back.
+    sheet.protect().setDescription('Written by the app').setWarningOnly(true);
   }
   const cells = sheet.getRange(1, 1, Math.max(1, sheet.getLastRow()), Math.max(1, sheet.getLastColumn())).getDisplayValues();
   const place = PLANNED.map((heading) => cells[0].indexOf(heading));
   if (place[ID] < 0) throw new Error('The "' + PLANS + '" tab has no ID heading. Put ID back above the hidden first column.');
+  place.forEach((column, k) => {
+    if (column >= 0) return;
+    place[k] = cells[0].length;
+    cells.forEach((row, i) => row.push(i ? '' : PLANNED[k]));
+    if (sheet.getMaxColumns() <= place[k]) sheet.insertColumnsAfter(sheet.getMaxColumns(), 1);
+    writeRows(sheet, 1, place[k], [[PLANNED[k]]]);
+  });
+  const outcome = {};
+  descriptions.forEach((row) => { if (row[ID].indexOf('outcome:') === 0) outcome[row[ID].slice(8)] = row[2]; });
   const at = {};
   cells.forEach((row, i) => { if (i && row[place[ID]]) at[row[place[ID]]] = i; });
   let end = cells.length;
@@ -78,9 +88,9 @@ function myPlans(periods, descriptions) {
     if (!mine && at[id] === undefined) return;
     const i = at[id] === undefined ? end++ : at[id];
     // A plan that was removed keeps its last wording, for the record.
-    const values = mine ? [id, dasha, starts, ends, note, ''] : [id, , , , , status === 'Deleted' ? 'Removed from the app' : 'Not of Self'];
+    const values = mine ? [id, dasha, starts, ends, note, outcome[id], ''] : [id, , , , , , status === 'Deleted' ? 'Removed from the app' : 'Not of Self'];
     values.forEach((value, k) => {
-      if (value !== undefined && place[k] >= 0 && clean(value) !== (cells[i] ? cells[i][place[k]] : '')) writeRows(sheet, i + 1, place[k], [[clean(value)]]);
+      if ((value !== undefined || (mine && k === 5)) && clean(value) !== (cells[i] ? cells[i][place[k]] : '')) writeRows(sheet, i + 1, place[k], [[clean(value)]]);
     });
   });
 }

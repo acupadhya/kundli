@@ -9,7 +9,8 @@ export function standInSheet(key) {
     const cells = [];
     let max = 5; // small, to exercise adding rows
     const tab = {
-      cells, getName: () => name, getMaxRows: () => max, setFrozenRows() {}, setColumnWidth() {}, setColumnWidths() {}, hideColumns() {},
+      cells, getName: () => name, getMaxRows: () => max, setFrozenRows() {}, setColumnWidth() {}, setColumnWidths() {}, hideColumns() {}, getMaxColumns: () => 26,
+      protect: () => ({ setDescription() { return this; }, setWarningOnly() { return this; } }),
       getLastColumn: () => Math.max(0, ...cells.map((row) => row?.length ?? 0)),
       getLastRow: () => cells.reduce((last, row, i) => (row?.some((c) => c !== '' && c !== undefined) ? i + 1 : last), 0),
       insertRowsAfter: (_, n) => { max += n; },

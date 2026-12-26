@@ -273,6 +273,8 @@ input[type=range] { width: 100%; height: 44px; margin: 0; }
 .edge[data-id="West 6"] { grid-column: 1; grid-row: 4; }
 .edge[data-id="West 7"] { grid-column: 1; grid-row: 3; }
 .edge[data-id="West 8"] { grid-column: 1; grid-row: 2; }
+.wrote { white-space: pre-wrap; overflow-wrap: anywhere; }
+.accent { color: var(--accent); }
 .times summary { justify-content: space-between; gap: 10px; list-style: none; color: var(--ink); }
 .times summary::-webkit-details-marker { display: none; }
 .times ul { display: grid; gap: 8px; margin: 0; padding-left: 18px; }

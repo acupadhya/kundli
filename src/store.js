@@ -59,7 +59,7 @@ export const deleteHome = (home) => saveHome({ ...home, status: 'Deleted' });
 export const descriptions = () => read(DESCRIPTIONS, {});
 export const describe = (id, name, text) => write(DESCRIPTIONS, { ...descriptions(), [id]: { name, text, updated: new Date().toISOString(), dirty: true } });
 
-// noPlans: the script is from before the My plans tab. oldScript: the sheet still runs a script from before periods, palms, vastu or descriptions existed.
+// noPlans: the script is from before the present My plans tab. oldScript: the sheet still runs a script from before periods, palms, vastu or descriptions existed.
 export const syncState = { running: false, error: '', problems: [], last: '', oldScript: false, noPlans: false };
 let again = false;
 
@@ -98,7 +98,7 @@ export async function syncNow(onChange) {
         problems.push(...homes.problems);
       }
       if (answer.descriptions) write(DESCRIPTIONS, mergeDescriptions(descriptions(), answer.descriptions));
-      Object.assign(syncState, { error: '', problems, last: new Date().toISOString(), oldScript: !answer.vastu || !answer.palms || !answer.periods || !answer.descriptions, noPlans: !answer.plans });
+      Object.assign(syncState, { error: '', problems, last: new Date().toISOString(), oldScript: !answer.vastu || !answer.palms || !answer.periods || !answer.descriptions, noPlans: answer.plans !== 2 });
     } while ((again || allCharts().some((r) => r.dirty) || (!syncState.oldScript && [...allPeriods(), ...allPalms(), ...allHomes(), ...Object.values(descriptions())].some((d) => d.dirty))) && ++passes < 3);
   } catch (err) {
     syncState.error = err instanceof TypeError || !navigator.onLine ? 'No connection to Google. Charts are safe on this device and will be sent later.' : err.name === 'TimeoutError' ? 'Google took too long to answer. It will be tried again.' : err.message;

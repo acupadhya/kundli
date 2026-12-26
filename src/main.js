@@ -812,9 +812,12 @@ async function readCompass() {
   setTimeout(() => { if (!found) { removeEventListener(type, turn); out.textContent = none; } }, 2500);
 }
 
+// What really happened is asked only for the user's own kundli, once the period is over. It is kept with the descriptions, which already reach the sheet and the other devices.
+const outcomeOf = (id) => descriptions()[`outcome:${id}`]?.text ?? '';
+const toCompare = (p) => p.end < today() && Boolean(p.chart) && p.chart === self()?.id;
 function periodList(periods) {
   if (!periods.length) return '<p class="muted">Nothing planned yet. In Dasha, press and hold a period to keep it here with a note.</p>';
-  const list = (some) => `<ul class="list">${some.map((p) => `<li><button class="open" data-act="period" data-id="${esc(p.id)}"><span class="who"><b>${esc(p.dasha)}${p.start <= today() && (today() < p.end || p.start === p.end) && p.end >= today() ? ' <span class="pill">Now</span>' : ''}</b><span class="muted">${dateText(p.start)} – ${dateText(p.end)}</span>${p.note ? `<span>${esc(p.note)}</span>` : ''}${p.moved ? '<span class="bad">Its dates have changed. Open and save it to update them.</span>' : ''}</span></button></li>`).join('')}</ul>`;
+  const list = (some) => `<ul class="list">${some.map((p) => `<li><button class="open" data-act="period" data-id="${esc(p.id)}"><span class="who"><b>${esc(p.dasha)}${p.start <= today() && (today() < p.end || p.start === p.end) && p.end >= today() ? ' <span class="pill">Now</span>' : ''}</b><span class="muted">${dateText(p.start)} – ${dateText(p.end)}</span>${p.note ? `<span>${esc(p.note)}</span>` : ''}${toCompare(p) ? `<span class="${outcomeOf(p.id) ? '' : 'accent'}">${outcomeOf(p.id) ? `<b>What happened:</b> ${esc(outcomeOf(p.id))}` : 'Tap to write what happened'}</span>` : ''}${p.moved ? '<span class="bad">Its dates have changed. Open and save it to update them.</span>' : ''}</span></button></li>`).join('')}</ul>`;
   const over = periods.filter((p) => p.end < today());
   const ahead = periods.filter((p) => p.end >= today());
   return `${ahead.length ? list(ahead) : ''}${over.length ? `<details class="over" open><summary>Past (${over.length})</summary>${list(over)}</details>` : ''}`;
@@ -826,8 +829,10 @@ function planPeriod(period) {
   const known = period.chart && getChart(period.chart);
   const box = $('#plan');
   const elsewhere = known && !$('.dasha');
+  const compare = saved && toCompare(period); // the prediction can then no longer be changed
   box.innerHTML = `<form method="dialog" class="stack"><h2 id="plan-title">${esc(period.dasha)}</h2><p class="muted">${esc(period.name)}, ${dateText(period.start)} – ${dateText(period.end)}</p>
-    <label>Note (optional)<textarea name="note" rows="4" maxlength="5000" placeholder="What do you plan for this time?">${esc(saved?.note ?? '')}</textarea></label>
+    ${compare ? `<div><p class="muted">What I predicted</p><p class="wrote">${esc(saved.note || 'Nothing was written.')}</p></div><label>What happened<textarea name="outcome" rows="4" maxlength="5000">${esc(outcomeOf(period.id))}</textarea></label>`
+    : `<label>Note (optional)<textarea name="note" rows="4" maxlength="5000" placeholder="What do you predict or plan for this time?">${esc(saved?.note ?? '')}</textarea></label>`}
     ${saved || known ? '' : '<p class="muted">This also saves the kundli.</p>'}
     <div class="row"><button class="btn" value="save" autofocus>${saved ? 'Save changes' : 'Save period'}</button><button class="btn line" value="">Cancel</button>${saved ? '<button class="btn line" value="remove">Remove</button>' : ''}${elsewhere ? '<button class="btn line" value="open">Open dasha</button>' : ''}</div></form>`;
   box.returnValue = '';
@@ -839,7 +844,9 @@ function planPeriod(period) {
       let { id, chart, name, dasha, start, end } = period;
       const fresh = !saved && !known;
       if (fresh) { keepCurrent(); ({ id: chart, name } = current); id = `${chart}:${dasha}`; }
-      savePeriod({ id, chart, name, dasha, start, end, note: box.querySelector('textarea').value.trim() });
+      const text = box.querySelector('textarea').value.trim();
+      if (compare) describe(`outcome:${id}`, `What happened in ${dasha}`, text);
+      savePeriod({ id, chart, name, dasha, start, end, note: compare ? saved.note : text });
       navigator.storage?.persist?.();
       toast(settings().link ? 'Saved in Plan. Backing up to your sheet.' : 'Saved in Plan on this device.');
       if (fresh) render(true);

@@ -257,9 +257,10 @@ test('AstroSage rules replace the old default once, and a later choice stays', (
   localStorage.setItem('kundli.settings', before ?? '{}');
 });
 
-test('plans of the own kundli get their own tab, where notes made by hand stay', async () => {
+test('plans of the own kundli get their own tab, with what happened beside them', async () => {
   const [me, other] = [saveChart(birth), saveChart({ ...birth, name: 'Other' })];
   const plan = (id, chart, start, note) => savePeriod({ id, chart, name: 'x', dasha: `Dasha ${id}`, start, end: '2031-01-01', note });
+  const seen = (...columns) => sheet.tabs['My plans'].cells.slice(1).map((r) => columns.map((i) => r[i] ?? ''));
   plan('b', me.id, '2030-01-01', 'Buy a house');
   plan('a', me.id, '2028-01-01', '=Study');
   plan('c', other.id, '2027-01-01', 'Not mine');
@@ -269,29 +270,39 @@ test('plans of the own kundli get their own tab, where notes made by hand stay',
 
   describe('self', 'Self', me.id);
   await sync();
-  const { cells } = sheet.tabs['My plans'];
-  assert.deepEqual(cells.slice(1).map((r) => [r[0], r[1], r[4]]), [['a', 'Dasha a', 'Study'], ['b', 'Dasha b', 'Buy a house']]);
+  assert.deepEqual(seen(0, 1, 4), [['a', 'Dasha a', 'Study'], ['b', 'Dasha b', 'Buy a house']]);
 
-  // Sorted, a column added, and notes made by hand.
+  // Sorted, a column added, a heading lost, and something typed over.
+  const { cells } = sheet.tabs['My plans'];
   [cells[1], cells[2]] = [cells[2], cells[1]];
-  cells[0][8] = 'Marks';
-  cells[1][6] = 'Bought in May';
-  cells[1][8] = '8';
+  cells[0][7] = 'Marks';
+  cells[1][7] = '8';
+  cells[1][5] = 'typed in the sheet';
+  await pause();
+  describe('outcome:a', 'What happened', 'Passed');
+  await sync();
+  assert.deepEqual(seen(0, 5, 7), [['b', '', '8'], ['a', 'Passed', '']]);
   await pause();
   plan('b', me.id, '2030-01-01', 'Buy a flat');
   deletePeriod(savedPeriods().find((p) => p.id === 'a'));
   plan('d', me.id, '2029-01-01', 'Travel');
+  cells[0][5] = 'Mine now';
+  describe('outcome:b', 'What happened', 'Bought in May');
   await sync();
-  assert.deepEqual(cells.slice(1).map((r) => [0, 4, 5, 6, 8].map((i) => r[i] ?? '')), [['b', 'Buy a flat', '', 'Bought in May', '8'], ['a', 'Study', 'Removed from the app', '', ''], ['d', 'Travel', '', '', '']]);
+  assert.equal(cells[0][8], 'What happened');
+  assert.deepEqual(seen(0, 4, 6, 7, 8), [['b', 'Buy a flat', '', '8', 'Bought in May'], ['a', 'Study', 'Removed from the app', '', ''], ['d', 'Travel', '', '', '']]);
 
   // Another kundli becomes Self.
   await pause();
   describe('self', 'Self', other.id);
   await sync();
-  assert.deepEqual(cells.slice(1).map((r) => [r[0], r[5] ?? '']), [['b', 'Not of Self'], ['a', 'Removed from the app'], ['d', 'Not of Self'], ['c', '']]);
-  assert.equal(cells[1][6], 'Bought in May');
+  assert.deepEqual(seen(0, 6), [['b', 'Not of Self'], ['a', 'Removed from the app'], ['d', 'Not of Self'], ['c', '']]);
+  assert.equal(cells[1][8], 'Bought in May');
   const before = JSON.stringify(cells);
   await sync();
   assert.equal(JSON.stringify(cells), before);
   assert.equal(syncState.error, '');
+  otherDevice();
+  await sync();
+  assert.equal(descriptions()['outcome:b'].text, 'Bought in May');
 });
