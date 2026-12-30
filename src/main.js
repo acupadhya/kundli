@@ -1,3 +1,4 @@
+import './intro.js';
 import tzLookup from '@photostructure/tz-lookup';
 import script from '../apps-script/Code.gs?raw';
 import { drawChart, SHORT } from './chart-svg.js';
@@ -1518,13 +1519,14 @@ if (import.meta.env.PROD && navigator.serviceWorker) {
   const worker = navigator.serviceWorker;
   let stale = false;
   const renew = (reg) => {
-    if (!['', '#home'].includes(location.hash) || $('dialog[open]') || draft) return;
+    if (!['', '#home'].includes(location.hash) || $('dialog[open]') || draft || $('#intro')) return;
     if (stale) location.reload(); else if (worker.controller) reg.waiting?.postMessage('take over');
   };
   worker.register('./sw.js').then((reg) => {
     if (worker.controller) worker.addEventListener('controllerchange', () => { stale = true; renew(reg); });
     reg.addEventListener('updatefound', () => { const next = reg.installing; next.addEventListener('statechange', () => next.state === 'installed' && renew(reg)); });
     addEventListener('hashchange', () => renew(reg));
+    addEventListener('opened', () => renew(reg));
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renew(reg); reg.update().catch(() => {}); } });
     renew(reg);
   }).catch(console.error);

@@ -326,3 +326,12 @@ input[type=range] { width: 100%; height: 44px; margin: 0; }
 .box, .tiles > *, .legend, .quick button { background-image: linear-gradient(135deg, color-mix(in srgb, var(--g1) 11%, transparent), color-mix(in srgb, var(--g3) 9%, transparent)); }
 [data-theme=sky] .kundli .la { fill: var(--g3); }
 @media (forced-colors: active) { #bar h1 { color: CanvasText; } }
+
+/* The opening, always in the colours of the logo. Should its script fail, it still goes away by itself. */
+#intro { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; justify-items: center; gap: 4px; background: radial-gradient(circle at 50% 45%, #17406f, #06101f min(70vmin, 420px)); animation: gone 0s 8s forwards; transition: opacity .38s ease-in, scale .38s ease-in; }
+[data-opened] #intro { display: none; }
+#intro canvas { width: min(78vmin, 400px); aspect-ratio: 1; }
+#intro b { font-size: 2rem; font-weight: 600; letter-spacing: .04em; background: linear-gradient(105deg, #5cc4ff, #f1e6c3 52%, #ffc22e); background-clip: text; color: transparent; opacity: 0; translate: 0 8px; transition: opacity .5s ease-out, translate .5s ease-out; }
+#intro.named b { opacity: 1; translate: 0 0; }
+#intro.over { opacity: 0; scale: 1.08; pointer-events: none; }
+@keyframes gone { to { visibility: hidden; } }

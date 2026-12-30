@@ -21,6 +21,8 @@
       window.KundliApp?.bars(colour); // the Android app colours the system bars
     }
     applyTheme();
+    // The opening plays when the app is started, not when the page is loaded again.
+    try { if (sessionStorage.getItem('kundli.opened')) document.documentElement.dataset.opened = 'yes'; sessionStorage.setItem('kundli.opened', 'yes'); } catch { document.documentElement.dataset.opened = 'yes'; }
   </script>
   <link rel="stylesheet" href="./src/style.css">
 </head>
@@ -31,6 +33,7 @@
   <main id="page" tabindex="-1"></main>
   <dialog id="plan" aria-labelledby="plan-title"></dialog>
   <div id="toast" role="status"></div>
+  <div id="intro" aria-hidden="true"><canvas></canvas><b>LokaYantra</b></div>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>
