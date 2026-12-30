@@ -40,12 +40,12 @@ public class Main extends Activity {
     private static final String HOME = "https://acupadhya.github.io/kundli/";
     private static final int PHOTO = 1, LOCATION = 2, CONTACT = 3;
 
-    // The entries in the manifest that carry the icons, in the order of THEMES.
-    private static final List<String> THEMES = Arrays.asList("sky", "amber", "midnight", "knight", "white", "cream");
+    // The page colour of each theme, as index.html sends it, and the entry in the manifest that carries its icon.
+    private static final List<String> COLOURS = Arrays.asList("#06101f", "#000000", "#071126", "#0c0e11", "#ffffff", "#fbf4e6");
     private static final String[] ENTRIES = {"MainActivity", "Amber", "Midnight", "Knight", "White", "Cream"};
     private static final int[] ICONS = {R.mipmap.icon, R.mipmap.icon_amber, R.mipmap.icon_midnight, R.mipmap.icon_knight, R.mipmap.icon_white, R.mipmap.icon_cream};
 
-    private volatile int icon = -1; // the theme the page last named
+    private volatile int icon = -1; // that of the theme in use
     private WebView web;
     private ValueCallback<Uri[]> photo;
     private GeolocationPermissions.Callback location;
@@ -81,9 +81,12 @@ public class Main extends Activity {
     }
 
     /** The page calls this with its theme colour. */
+    @SuppressWarnings("deprecation")
     @JavascriptInterface public void bars(String colour) {
-        int c = Color.parseColor(colour);
+        int c = Color.parseColor(colour), i = COLOURS.indexOf(colour);
+        if (i >= 0) icon = i;
         runOnUiThread(() -> {
+            if (i >= 0 && Build.VERSION.SDK_INT >= 28) setTaskDescription(new ActivityManager.TaskDescription("LokaYantra", ICONS[i]));
             getWindow().setStatusBarColor(c);
             getWindow().setNavigationBarColor(c);
             boolean light = Color.luminance(c) > 0.5;
@@ -91,15 +94,7 @@ public class Main extends Activity {
         });
     }
 
-    /** The page calls this with its theme. The home screen gets the icon once the app is left, as some phones close an app whose entry changes. */
-    @SuppressWarnings("deprecation")
-    @JavascriptInterface public void icon(String theme) {
-        int i = THEMES.indexOf(theme);
-        if (i < 0) return;
-        icon = i;
-        if (Build.VERSION.SDK_INT >= 28) runOnUiThread(() -> setTaskDescription(new ActivityManager.TaskDescription("LokaYantra", ICONS[i])));
-    }
-
+    /** The home screen gets the icon once the app is left, as some phones close an app whose entry changes. */
     @Override protected void onStop() {
         super.onStop();
         if (icon < 0) return;
