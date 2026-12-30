@@ -18,7 +18,10 @@
       if (theme === 'device') theme = matchMedia('(prefers-color-scheme: light)').matches ? 'white' : 'sky';
       document.documentElement.dataset.theme = theme;
       const colour = document.querySelector('meta[name=theme-color]').content = { sky: '#06101f', amber: '#000000', midnight: '#071126', knight: '#0c0e11', white: '#ffffff', cream: '#fbf4e6' }[theme];
+      document.querySelector('link[rel=icon]').href = `./icon-${theme === 'sky' ? 192 : theme}.png`;
       window.KundliApp?.bars(colour); // the Android app colours the system bars
+      window.KundliApp?.icon?.(theme); // and changes its icon, as the Windows app does
+      window.chrome?.webview?.postMessage(theme);
     }
     applyTheme();
     // The opening plays when the app is started, not when the page is loaded again.

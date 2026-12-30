@@ -71,4 +71,4 @@ AGPL-3.0, as required by Swiss Ephemeris. If you host the app, offer its source 
 
 ## Logo
 
-`python brand/logo.py brand` draws it. The app icons are `brand/icon.svg` at 512 and 192 pixels.
+`python brand/logo.py brand` draws it. The app icons are `brand/icon.svg` at 512 and 192 pixels, and `brand/icon-<theme>.svg` for the other themes. The Android and Windows apps and the browser tab show the icon of the theme in use; an app installed from the browser keeps the first.

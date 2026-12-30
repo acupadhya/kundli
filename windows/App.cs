@@ -73,9 +73,13 @@ class Window : Form {
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int what, ref int value, int size);
     readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(6, 16, 31) };
 
+    static readonly string[] Themes = { "sky", "amber", "midnight", "knight", "white", "cream" };
+    static readonly string Theme = Path.Combine(Program.Data, "theme.txt"); // the last one, for the next start
+    string worn;
+
     public Window() {
         Text = "LokaYantra";
-        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        Wear(File.Exists(Theme) ? File.ReadAllText(Theme) : Themes[0]);
         BackColor = Color.FromArgb(6, 16, 31);
         StartPosition = FormStartPosition.CenterScreen;
         var room = Screen.PrimaryScreen.WorkingArea;
@@ -109,7 +113,32 @@ class Window : Form {
         // Other sites, WhatsApp and messages open outside.
         page.NavigationStarting += (s, a) => { if (!a.Uri.StartsWith(Home)) { a.Cancel = true; Outside(a.Uri); } };
         page.NewWindowRequested += (s, a) => { a.Handled = true; Outside(a.Uri); };
+        // The page names its theme when it opens and when that is changed.
+        page.WebMessageReceived += (s, a) => { if (a.Source.StartsWith(Home)) Wear(a.TryGetWebMessageAsString()); };
         page.Navigate(Home);
+    }
+
+    // Puts on the icon of a theme: the window's, and that of the app's shortcuts.
+    void Wear(string theme) {
+        if (theme == worn || !Themes.Contains(theme)) return;
+        worn = theme;
+        var bytes = Program.Resource(theme + ".ico");
+        Icon = new Icon(new MemoryStream(bytes));
+        try {
+            var file = Path.Combine(Program.Data, theme + ".ico");
+            File.WriteAllBytes(file, bytes);
+            File.WriteAllText(Theme, theme);
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+            foreach (var folder in new[] { Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar") }) {
+                var link = Path.Combine(folder, "LokaYantra.lnk");
+                if (!File.Exists(link)) continue;
+                dynamic shortcut = shell.CreateShortcut(link);
+                if (!string.Equals((string)shortcut.TargetPath, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase)) continue;
+                shortcut.IconLocation = file + ",0";
+                shortcut.Save();
+            }
+        } catch (Exception) { /* the shortcuts keep the icon they have */ }
     }
 
     static void Outside(string address) {

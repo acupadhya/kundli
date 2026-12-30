@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="page">#06101f</color>
+    <color name="amber">#000000</color>
+    <color name="midnight">#071126</color>
+    <color name="knight">#0c0e11</color>
+    <color name="white">#ffffff</color>
+    <color name="cream">#fbf4e6</color>
     <!-- Follows the phone's light or dark setting, which the app's "follow device" theme reads. -->
     <style name="App" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowNoTitle">true</item>

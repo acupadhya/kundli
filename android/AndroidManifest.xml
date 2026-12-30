@@ -7,14 +7,46 @@
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <!-- No cloud backup by Android: birth details go only to the owner's sheet. -->
     <application android:label="LokaYantra" android:icon="@mipmap/icon" android:theme="@style/App" android:allowBackup="false">
-        <activity android:name="io.github.acupadhya.kundli.MainActivity" android:exported="true" android:launchMode="singleTask"
+        <activity android:name="io.github.acupadhya.kundli.Main" android:exported="true" android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density">
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density" />
+        <!-- One entry for each theme's icon; Main turns on the one in use. The first keeps the name the app always had, so home screens keep it. -->
+        <activity-alias android:name="io.github.acupadhya.kundli.MainActivity" android:targetActivity="io.github.acupadhya.kundli.Main" android:icon="@mipmap/icon" android:enabled="true" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias android:name="io.github.acupadhya.kundli.Amber" android:targetActivity="io.github.acupadhya.kundli.Main" android:icon="@mipmap/icon_amber" android:enabled="false" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="io.github.acupadhya.kundli.Midnight" android:targetActivity="io.github.acupadhya.kundli.Main" android:icon="@mipmap/icon_midnight" android:enabled="false" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="io.github.acupadhya.kundli.Knight" android:targetActivity="io.github.acupadhya.kundli.Main" android:icon="@mipmap/icon_knight" android:enabled="false" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="io.github.acupadhya.kundli.White" android:targetActivity="io.github.acupadhya.kundli.Main" android:icon="@mipmap/icon_white" android:enabled="false" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="io.github.acupadhya.kundli.Cream" android:targetActivity="io.github.acupadhya.kundli.Main" android:icon="@mipmap/icon_cream" android:enabled="false" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <provider android:name="io.github.acupadhya.kundli.PhotoProvider" android:authorities="${id}.photo" android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>

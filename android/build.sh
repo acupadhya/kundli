@@ -5,7 +5,7 @@
 # Raise CODE for each release. Keep private/android.jks: updates must be signed with it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-CODE=17
+CODE=18
 ID=io.github.acupadhya.kundli; OUT=private/my-kundli.apk; EXTRA=()
 if [ "${1:-}" = test ]; then ID=$ID.test; OUT=private/my-kundli-test.apk; EXTRA=(--debug-mode); fi
 TOOLS="$ANDROID_HOME/build-tools/36.0.0"; JAR="$ANDROID_HOME/platforms/android-37.0/android.jar"
@@ -21,9 +21,9 @@ fi
 sed "s/\${id}/$ID/" android/AndroidManifest.xml > "$WORK/AndroidManifest.xml"
 "$TOOLS/aapt2" compile --dir android/res -o "$W/res.zip"
 "$TOOLS/aapt2" link -o "$W/app.apk" -I "$JAR" --manifest "$W/AndroidManifest.xml" --rename-manifest-package "$ID" \
-  --min-sdk-version 26 --target-sdk-version 34 --version-code $CODE --version-name $CODE "${EXTRA[@]}" "$W/res.zip"
+  --min-sdk-version 26 --target-sdk-version 34 --version-code $CODE --version-name $CODE --java "$W/gen" --custom-package io.github.acupadhya.kundli "${EXTRA[@]}" "$W/res.zip"
 # shortcut: target 34, because 35 draws under the system bars; raise it once the page handles those insets.
-javac --release 17 -Xlint:-options -nowarn -cp "$JAR" -d "$W/classes" android/src/io/github/acupadhya/kundli/*.java 2>&1 | grep -v '^Note:' || true
+javac --release 17 -Xlint:-options -nowarn -cp "$JAR" -d "$W/classes" "$W"/gen/io/github/acupadhya/kundli/R.java android/src/io/github/acupadhya/kundli/*.java 2> "$WORK/javac.txt" || { cat "$WORK/javac.txt"; exit 1; }
 java_tool d8.jar com.android.tools.r8.D8 --release --min-api 26 --lib "$JAR" --output "$W" $(cd "$WORK" && find classes -name '*.class' | sed "s|^|$W/|")
 (cd "$WORK" && jar uf app.apk classes.dex)
 "$TOOLS/zipalign" -f 4 "$W/app.apk" "$W/aligned.apk"
