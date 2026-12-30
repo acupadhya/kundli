@@ -1350,8 +1350,11 @@ function sync() {
 }
 
 let drawing = 0;
+let slide = 0; // set by a swipe for the drawing it causes: 1 when the new screen comes in from the right, -1 from the left
 async function render(quiet) {
   const mine = ++drawing;
+  const from = slide;
+  slide = 0;
   const [page, id] = (location.hash.slice(1) || 'home').split('/');
   let title, html, after;
   try {
@@ -1360,26 +1363,33 @@ async function render(quiet) {
     console.error(err);
     [title, html] = ['Something went wrong', `<section class="box stack" role="alert"><p class="bad">${esc(err.message)}</p><div><button class="btn" onclick="location.reload()">Reload</button></div></section>`];
   }
-  if (mine !== drawing) return;
-  const top = ['home', 'saved', 'new', 'settings', 'palmistry', 'vastu', 'match', 'muhurat', 'self'].includes(page) || !pages[page];
-  if (document.body.dataset.page === 'new' && $('#birth')) {
-    const values = Object.fromEntries(new FormData($('#birth'))), { zone, picked, done } = $('#birth').dataset;
-    draft = !done && ['name', 'date', 'time', 'city', 'lat', 'lon'].some((k) => values[k]) ? { values, zone: zone ?? '', picked } : null;
-  }
-  if (page !== 'new') forSelf = false;
-  document.body.dataset.page = page;
-  $('#bar').innerHTML = `${top ? '' : `<button class="icon" id="back" aria-label="Back">${ICONS.back}</button>`}<h1>${esc(title)}</h1>`;
-  const place = { new: 'saved', edit: 'saved', chart: current?.live ? 'home' : current?.id && current.id === self()?.id ? 'self' : 'saved', palm: palmFor?.from === 'chart' ? 'saved' : 'home', palmistry: 'home', match: 'home', muhurat: 'home', hands: 'home', vastu: 'home', flat: 'home' }[page] ?? page;
-  $('#nav').innerHTML = [['home', 'Home', 'home'], ['saved', 'Kundli', 'kundli'], ['self', 'Self', 'person'], ['settings', 'Settings', 'settings']].map(([to, label, i]) => {
-    const here = to === place ? 'aria-current="page"' : '';
-    return to === 'self' ? `<button data-act="self" ${here}>${ICONS[i]}${label}</button>` : `<a href="#${to}" ${here}>${ICONS[i]}${label}</a>`;
-  }).join('');
-  document.title = title === 'My Kundli' ? title : `${title} · My Kundli`;
-  $('#page').innerHTML = html;
-  after?.();
-  $('#back')?.addEventListener('click', () => history.back());
-  if ($('#birth')) wireBirthForm($('#birth'));
-  if (quiet !== true) scrollTo(0, 0);
+  const draw = () => {
+    if (mine !== drawing) return; // something newer is being drawn
+    const top = ['home', 'saved', 'new', 'settings', 'palmistry', 'vastu', 'match', 'muhurat', 'self'].includes(page) || !pages[page];
+    if (document.body.dataset.page === 'new' && $('#birth')) {
+      const values = Object.fromEntries(new FormData($('#birth'))), { zone, picked, done } = $('#birth').dataset;
+      draft = !done && ['name', 'date', 'time', 'city', 'lat', 'lon'].some((k) => values[k]) ? { values, zone: zone ?? '', picked } : null;
+    }
+    if (page !== 'new') forSelf = false;
+    document.body.dataset.page = page;
+    $('#bar').innerHTML = `${top ? '' : `<button class="icon" id="back" aria-label="Back">${ICONS.back}</button>`}<h1>${esc(title)}</h1>`;
+    const place = { new: 'saved', edit: 'saved', chart: current?.live ? 'home' : current?.id && current.id === self()?.id ? 'self' : 'saved', palm: palmFor?.from === 'chart' ? 'saved' : 'home', palmistry: 'home', match: 'home', muhurat: 'home', hands: 'home', vastu: 'home', flat: 'home' }[page] ?? page;
+    $('#nav').innerHTML = [['home', 'Home', 'home'], ['saved', 'Kundli', 'kundli'], ['self', 'Self', 'person'], ['settings', 'Settings', 'settings']].map(([to, label, i]) => {
+      const here = to === place ? 'aria-current="page"' : '';
+      return to === 'self' ? `<button data-act="self" ${here}>${ICONS[i]}${label}</button>` : `<a href="#${to}" ${here}>${ICONS[i]}${label}</a>`;
+    }).join('');
+    document.title = title === 'My Kundli' ? title : `${title} · My Kundli`;
+    $('#page').innerHTML = html;
+    after?.();
+    $('#back')?.addEventListener('click', () => history.back());
+    if ($('#birth')) wireBirthForm($('#birth'));
+    if (quiet !== true) scrollTo(0, 0);
+  };
+  if (!from || !document.startViewTransition) { draw(); return; }
+  Object.assign(document.documentElement.dataset, { slide: from > 0 ? 'left' : 'right', within: document.body.dataset.page === 'chart' && page === 'chart' ? 'tabs' : 'screens' });
+  const moving = document.startViewTransition(draw);
+  moving.ready.catch(() => {}); // a hidden page or a newer slide skips the movement, not the drawing
+  await moving.updateCallbackDone;
 }
 
 document.addEventListener('click', (e) => {
@@ -1433,7 +1443,7 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => win
 document.addEventListener('click', (e) => document.querySelectorAll('.menu[open]').forEach((m) => { if (!m.contains(e.target)) m.open = false; }));
 wide.addEventListener('change', () => { if (location.hash === '#chart') render(true); });
 // A swipe left opens the next chart tab or main screen, a swipe right the one before it.
-const SCREENS = ['home', 'saved', 'new', 'settings'];
+const SCREENS = ['home', 'saved', 'new', 'self', 'settings'];
 // What scrolls sideways under the finger, such as a wide table, scrolls first.
 function besideTab(from, step) {
   const field = from.closest('input, textarea, select');
@@ -1442,14 +1452,21 @@ function besideTab(from, step) {
     if (el.scrollWidth > el.clientWidth + 1 && ['auto', 'scroll'].includes(getComputedStyle(el).overflowX)
       && (step > 0 ? el.scrollLeft + el.clientWidth < el.scrollWidth - 1 : el.scrollLeft > 1)) return;
   }
-  const screen = SCREENS.indexOf(document.body.dataset.page);
-  if (screen >= 0) {
-    const to = SCREENS[screen + step];
-    return to && { click: () => { location.hash = to; } };
+  const { page } = document.body.dataset;
+  if (page === 'chart') {
+    const chosen = $('[role=tab][aria-selected=true]');
+    const beside = step > 0 ? chosen?.nextElementSibling : chosen?.previousElementSibling;
+    if (beside || !isSelf()) return beside;
   }
-  if (location.hash !== '#chart') return;
-  const beside = (t) => (step > 0 ? t?.nextElementSibling : t?.previousElementSibling);
-  return beside($('[role=tab][aria-selected=true]'));
+  // Self is among the main screens: before its first tab and after its last come the screens beside it.
+  const screen = SCREENS.indexOf(page === 'chart' ? 'self' : page);
+  const to = screen >= 0 && SCREENS[screen + step];
+  return to && { click: () => { if (to === 'self') actions.self(); else location.hash = to; } };
+}
+function go(to, step) {
+  if (!to) return;
+  slide = step;
+  to.click();
 }
 let swipe = null;
 document.addEventListener('touchstart', (e) => {
@@ -1465,7 +1482,7 @@ document.addEventListener('touchend', (e) => {
   const across = e.changedTouches[0].clientX - x;
   // A longer touch is a press and hold.
   if (e.timeStamp - at > 500 || Math.abs(across) < 60 || Math.abs(across) < 2 * Math.abs(e.changedTouches[0].clientY - y)) return;
-  (across < 0 ? next : back)?.click();
+  if (across < 0) go(next, 1); else go(back, -1);
 });
 // The same with two fingers on a touchpad. One gesture sends many events, so it ends with a pause.
 let wheel = { at: 0 };
@@ -1475,7 +1492,7 @@ document.addEventListener('wheel', (e) => {
   if (e.ctrlKey || Math.abs(e.deltaX) < 2 * Math.abs(e.deltaY)) return;
   wheel.sum += e.deltaX;
   if (Math.abs(wheel.sum) < 80) return;
-  (wheel.sum > 0 ? wheel.next : wheel.back)?.click();
+  if (wheel.sum > 0) go(wheel.next, 1); else go(wheel.back, -1);
   wheel.next = wheel.back = null;
 }, { passive: true });
 document.addEventListener('submit', async (e) => {

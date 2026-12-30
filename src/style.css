@@ -8,7 +8,7 @@
 :root[data-theme=cream] { --accent: #8b1e2d; --fill: #8b1e2d; --on-fill: #fff; --page: #fbf4e6; --surface: #f3e7cf; --raise: #e9d9b9; --ink: #2b1c14; --muted: #6b5546; --line: #e0cfae; --bad: #a3180f; color-scheme: light; }
 * { box-sizing: border-box; }
 /* A swipe changes the chart tab or the main screen, so it must not also take the browser back a page. */
-html:has([role=tablist]), html:has([role=tablist]) body, html:has(body:is([data-page=home], [data-page=saved], [data-page=new], [data-page=settings])), body:is([data-page=home], [data-page=saved], [data-page=new], [data-page=settings]) { overscroll-behavior-x: none; }
+html:has([role=tablist]), html:has([role=tablist]) body, html:has(body:is([data-page=home], [data-page=saved], [data-page=new], [data-page=self], [data-page=settings])), body:is([data-page=home], [data-page=saved], [data-page=new], [data-page=self], [data-page=settings]) { overscroll-behavior-x: none; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 Roboto, "Open Sans", system-ui, "Segoe UI", sans-serif; }
 h1, h2, p, dl, dd, figure { margin: 0; text-wrap: pretty; }
 h2 { font-size: 1.05rem; font-weight: 600; }
@@ -294,3 +294,22 @@ input[type=range] { width: 100%; height: 44px; margin: 0; }
 .fold::before { content: ""; display: inline-block; width: 8px; height: 8px; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
 .fold[aria-expanded=true]::before { transform: rotate(45deg); }
 .plans:has(.fold) li > :is(.open, .tick):first-child { margin-left: 36px; }
+
+/* A swipe slides the screen. The bars stay in place, and between the tabs of a kundli so does all but the open tab. */
+#bar { view-transition-name: bar; }
+#nav { view-transition-name: nav; }
+[data-within=tabs] .person { view-transition-name: person; }
+[data-within=tabs] .split > section { view-transition-name: lagna; }
+[data-within=tabs] .tabs { view-transition-name: tabs; }
+::view-transition-group(*) { animation-duration: .24s; }
+::view-transition-old(root), ::view-transition-new(root) { animation: .24s ease-out both slide-in; mix-blend-mode: normal; }
+::view-transition-old(root) { animation-name: slide-out; }
+[data-slide=left] { --from: 100%; --to: -100%; }
+[data-slide=right] { --from: -100%; --to: 100%; }
+@keyframes slide-in { from { transform: translateX(var(--from)); } }
+@keyframes slide-out { to { transform: translateX(var(--to)); } }
+/* Where animations are turned off, the screens fade instead of moving. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes slide-in { from { opacity: 0; } }
+  @keyframes slide-out { to { opacity: 0; } }
+}
