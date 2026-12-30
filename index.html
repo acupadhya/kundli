@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#06101f">
   <meta name="description" content="Vedic birth charts, saved on your device and in your own Google Sheet.">
   <title>LokaYantra</title>
   <link rel="manifest" href="./app.webmanifest">
@@ -12,19 +12,21 @@
   <script>
     // Before anything is drawn, so the app never flashes in another theme. main.js calls it again on a change.
     function applyTheme() {
-      let theme = 'black';
+      let theme = 'sky';
       try { theme = JSON.parse(localStorage.getItem('kundli.settings')).theme || theme; } catch { /* nothing saved yet */ }
-      if (theme === 'device') theme = matchMedia('(prefers-color-scheme: light)').matches ? 'white' : 'black';
+      if (theme === 'black') theme = 'sky'; // the look before this one, which any change of a setting stored
+      if (theme === 'device') theme = matchMedia('(prefers-color-scheme: light)').matches ? 'white' : 'sky';
       document.documentElement.dataset.theme = theme;
-      const colour = document.querySelector('meta[name=theme-color]').content = { black: '#000000', midnight: '#071126', knight: '#0c0e11', white: '#ffffff', cream: '#fbf4e6' }[theme];
+      const colour = document.querySelector('meta[name=theme-color]').content = { sky: '#06101f', amber: '#000000', midnight: '#071126', knight: '#0c0e11', white: '#ffffff', cream: '#fbf4e6' }[theme];
       window.KundliApp?.bars(colour); // the Android app colours the system bars
     }
     applyTheme();
   </script>
-  <script type="module" crossorigin src="./assets/index-CEwa5Nnq.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-D3fBwcUb.css">
+  <script type="module" crossorigin src="./assets/index-BKbo08ka.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-B2TJ6xMz.css">
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="g-chart" gradientUnits="userSpaceOnUse" x2="400" y2="400"><stop/><stop offset=".52"/><stop offset="1"/></linearGradient><linearGradient id="g-icon" gradientUnits="userSpaceOnUse" x2="24" y2="24"><stop/><stop offset=".52"/><stop offset="1"/></linearGradient></svg>
   <header id="bar"></header>
   <nav id="nav" aria-label="Main"></nav>
   <main id="page" tabindex="-1"></main>
