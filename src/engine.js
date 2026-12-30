@@ -3,10 +3,10 @@ import { chalit, karakas, nakshatra, norm, panchangaLimbs, states, vimshottari, 
 import { localMs } from './time.js';
 
 export const AYANAMSAS = { chitra: ['True Lahiri (Chitrapaksha)', 27], lahiri: ['Lahiri', 1], raman: ['Raman', 3], kp: ['Krishnamurti', 5], pushya: ['True Pushya', 29] };
-// The programs differ in these conventions; both sets were checked against the programs themselves.
+// Programs differ in these conventions; each set was checked against the program it is keyed by. Saved settings hold the keys.
 export const RULES = {
-  jhora: { label: 'Jagannatha Hora', ayanamsa: 'chitra', karakas: 8, sunrise: 256 | 512, about: 'True Lahiri ayanamsa, eight karakas, sunrise when the centre of the Sun is on the horizon.' },
-  astrosage: { label: 'AstroSage', ayanamsa: 'lahiri', karakas: 7, sunrise: 0, about: 'Lahiri ayanamsa, seven karakas, sunrise when the edge of the Sun becomes visible.' },
+  jhora: { label: 'Ashta Karaka (eight karakas)', ayanamsa: 'chitra', karakas: 8, sunrise: 256 | 512, about: 'True Lahiri ayanamsa, eight chara karakas, ashtakavarga after Parashara, sunrise when the centre of the Sun is on the horizon.' },
+  astrosage: { label: 'Sapta Karaka (seven karakas)', ayanamsa: 'lahiri', karakas: 7, sunrise: 0, about: 'Lahiri ayanamsa, seven chara karakas, the common ashtakavarga tables, sunrise when the edge of the Sun becomes visible.' },
 };
 const BODIES = [['Sun', 0], ['Moon', 1], ['Mars', 4], ['Mercury', 2], ['Jupiter', 5], ['Venus', 3], ['Saturn', 6], ['Rahu', 10]]; // 10: mean node
 const OUTER = [['Uranus', 7], ['Neptune', 8], ['Pluto', 9]];

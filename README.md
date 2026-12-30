@@ -34,14 +34,14 @@ The sheet is a two-way backup. A corrected row is read back into the app, and th
 
 ## Calculation rules
 
-Settings offers two sets, because the programs differ:
+Settings offers two sets, named after their chara karaka schemes. Ashta Karaka was checked against Jagannatha Hora, Sapta Karaka against AstroSage; the app is not connected with either.
 
-| | Jagannatha Hora | AstroSage (default) |
+| | Ashta Karaka | Sapta Karaka (default) |
 |---|---|---|
 | Ayanamsa | True Lahiri (Chitrapaksha) | Lahiri |
 | Chara karakas | 8 | 7 |
 | Sunrise | Centre of the Sun on the horizon | Edge of the Sun visible |
-| Ashtakavarga | Jagannatha Hora's points | AstroSage's points |
+| Ashtakavarga | After Parashara | The common tables |
 
 Known difference: the D-2 and D-24 charts use the classic Parashara method, while Jagannatha Hora can be set to others.
 

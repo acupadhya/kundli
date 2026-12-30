@@ -159,7 +159,7 @@ const pages = {
         <label>Pane or chart<select id="describing">${describeOptions()}</select></label>
         <label>Description<textarea id="description" rows="5" maxlength="5000">${esc(descriptions()[describing]?.text ?? '')}</textarea></label>
         <p class="muted" id="described" role="status">Saved as you type.</p></section>
-      <p class="muted"><a href="https://github.com/acupadhya/kundli" target="_blank" rel="noopener">Source code</a> (AGPL). Calculations: Swiss Ephemeris. Places: GeoNames (CC BY 4.0). Not connected with Jagannatha Hora or AstroSage.</p></div>`];
+      <p class="muted"><a href="https://github.com/acupadhya/kundli" target="_blank" rel="noopener">Source code</a> (AGPL). Calculations: Swiss Ephemeris. Places: GeoNames (CC BY 4.0).</p></div>`];
   },
 
   palm(hand) {
