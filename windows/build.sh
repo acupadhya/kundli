@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the Windows app with the C# compiler that comes with Windows: private/My Kundli.exe, one file.
+# Builds the Windows app with the C# compiler that comes with Windows: private/LokaYantra.exe, one file.
 #   WEBVIEW2=<folder> bash windows/build.sh
 # The folder holds Microsoft's WebView2 files for .NET Framework, x64: Microsoft.Web.WebView2.Core.dll,
 # Microsoft.Web.WebView2.WinForms.dll and WebView2Loader.dll, from the Microsoft.Web.WebView2 NuGet package.
@@ -11,8 +11,8 @@ python -c "import sys; from PIL import Image; Image.open('public/icon-512.png').
 mkdir -p private
 W=$(cygpath -w "$WORK")
 MSYS_NO_PATHCONV=1 /c/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe /nologo /target:winexe /platform:x64 /optimize+ \
-  "/out:private\\My Kundli.exe" "/win32icon:$W\\app.ico" '/win32manifest:windows\app.manifest' \
+  "/out:private\\LokaYantra.exe" "/win32icon:$W\\app.ico" '/win32manifest:windows\app.manifest' \
   "/r:$W\\Microsoft.Web.WebView2.Core.dll" "/r:$W\\Microsoft.Web.WebView2.WinForms.dll" /r:System.Windows.Forms.dll /r:System.Drawing.dll \
   "/res:$W\\Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.Core.dll" "/res:$W\\Microsoft.Web.WebView2.WinForms.dll,Microsoft.Web.WebView2.WinForms.dll" \
   "/res:$W\\WebView2Loader.dll,WebView2Loader.dll" 'windows\App.cs'
-ls -l "private/My Kundli.exe"
+ls -l "private/LokaYantra.exe"

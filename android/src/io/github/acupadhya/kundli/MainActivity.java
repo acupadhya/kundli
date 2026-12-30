@@ -150,7 +150,7 @@ public class MainActivity extends Activity {
         @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
             if (!request.isForMainFrame()) return;
             view.loadDataWithBaseURL(null, "<meta name=viewport content='width=device-width'><body style='background:#000;color:#fff;font:18px sans-serif;padding:32px'>"
-                + "<h1 style='font-size:24px'>No connection</h1><p>My Kundli needs the internet the first time it starts. After that it works offline.</p>"
+                + "<h1 style='font-size:24px'>No connection</h1><p>LokaYantra needs the internet the first time it starts. After that it works offline.</p>"
                 + "<p><a style='color:#ffc107' href='" + HOME + "'>Try again</a></p>", "text/html", "utf-8", null);
         }
     }

@@ -115,7 +115,7 @@ const kundliTabs = (page) => `<nav class="tabs even" aria-label="Kundli">${[['sa
 const pages = {
   home() {
     const charts = savedCharts();
-    return ['My Kundli', `${syncNotice()}
+    return ['LokaYantra', `${syncNotice()}
       <a class="hero" href="#new"><span><b>New kundli</b><span>Lagna, navamsha, dasha, panchang and more</span></span><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M4 4H96V96H4ZL96 96M96 4L4 96M50 4L96 50L50 96L4 50Z"/></svg></a>
       <nav class="tiles" aria-label="Shortcuts"><a href="#saved">${ICONS.kundli}Open kundli</a><button data-act="now">${ICONS.clock}Chart for now</button><a href="#match">${ICONS.match}Match kundlis</a><a href="#muhurat">${ICONS.muhurat}Muhurat</a><a href="#palmistry">${ICONS.palm}Palmistry</a><a href="#vastu">${ICONS.vastu}Vastu</a></nav>
       ${charts.length ? `<div class="row spread"><h2 class="muted">Recent kundlis</h2><a href="#saved">View all ${charts.length}</a></div>${chartList(charts.slice(0, 6))}` : '<p class="muted">Kundlis you save appear here.</p>'}`];
@@ -1378,7 +1378,7 @@ async function render(quiet) {
       const here = to === place ? 'aria-current="page"' : '';
       return to === 'self' ? `<button data-act="self" ${here}>${ICONS[i]}${label}</button>` : `<a href="#${to}" ${here}>${ICONS[i]}${label}</a>`;
     }).join('');
-    document.title = title === 'My Kundli' ? title : `${title} · My Kundli`;
+    document.title = title === 'LokaYantra' ? title : `${title} · LokaYantra`;
     $('#page').innerHTML = html;
     after?.();
     $('#back')?.addEventListener('click', () => history.back());

@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <!-- No cloud backup by Android: birth details go only to the owner's sheet. -->
-    <application android:label="My Kundli" android:icon="@mipmap/icon" android:theme="@style/App" android:allowBackup="false">
+    <application android:label="LokaYantra" android:icon="@mipmap/icon" android:theme="@style/App" android:allowBackup="false">
         <activity android:name="io.github.acupadhya.kundli.MainActivity" android:exported="true" android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density">

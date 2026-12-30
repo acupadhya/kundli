@@ -1,6 +1,6 @@
 {
-  "name": "My Kundli",
-  "short_name": "My Kundli",
+  "name": "LokaYantra",
+  "short_name": "LokaYantra",
   "description": "Vedic birth charts with your own Google Sheet backup.",
   "id": "./",
   "start_url": "./",

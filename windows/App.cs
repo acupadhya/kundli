@@ -10,8 +10,8 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: AssemblyTitle("My Kundli")]
-[assembly: AssemblyProduct("My Kundli")]
+[assembly: AssemblyTitle("LokaYantra")]
+[assembly: AssemblyProduct("LokaYantra")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 // Shows the published app in a window of its own. Its service worker keeps a copy on the PC, so it works offline after
@@ -21,6 +21,7 @@ static class Program {
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int how);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
 
+    // The folder keeps the app's first name, so that nothing saved is left behind.
     // The environment variable, not the known folder, so that a test can use a folder of its own.
     public static readonly string Data = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "My Kundli");
 
@@ -43,7 +44,7 @@ static class Program {
         try {
             Start();
         } catch (Exception e) {
-            MessageBox.Show(e.Message, "My Kundli could not start", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(e.Message, "LokaYantra could not start", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -73,7 +74,7 @@ class Window : Form {
     readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
 
     public Window() {
-        Text = "My Kundli";
+        Text = "LokaYantra";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor = Color.Black;
         StartPosition = FormStartPosition.CenterScreen;
@@ -94,11 +95,11 @@ class Window : Form {
         try {
             await web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Data, "Browser")));
         } catch (WebView2RuntimeNotFoundException) {
-            MessageBox.Show("Windows needs the Microsoft Edge WebView2 Runtime for this app. Install it from Microsoft, then open My Kundli again.", "My Kundli");
+            MessageBox.Show("Windows needs the Microsoft Edge WebView2 Runtime for this app. Install it from Microsoft, then open LokaYantra again.", "LokaYantra");
             Close();
             return;
         } catch (Exception x) {
-            MessageBox.Show(x.Message, "My Kundli could not start", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(x.Message, "LokaYantra could not start", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
             return;
         }
