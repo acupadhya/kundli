@@ -1,11 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clockwork } from '../src/intro.js';
+import { turned } from '../src/orrery.js';
 
-test('the clockwork starts at rest, ticks, and ends exactly on the finished logo', () => {
-  assert.ok(Math.abs(clockwork(0)) < 1e-9);
-  assert.equal(clockwork(1), 14);
-  assert.equal(clockwork(5), 14);
-  let before = 0;
-  for (let t = 0; t <= 1; t += .001) { const now = clockwork(t); assert.ok(Math.abs(now - before) < .25, `a jump at ${t}`); assert.ok(now < 14.3); before = now; }
+test('the opening winds up and down smoothly and ends on the finished logo', () => {
+  assert.deepEqual([turned(0), turned(.5), turned(1), turned(5)].map((x) => +x.toFixed(9)), [0, .5, 1, 1]);
+  const steps = Array.from({ length: 156 }, (_, i) => turned((i + 1) / 156) - turned(i / 156));
+  assert.ok(steps.every((s) => s > 0)); // never backwards
+  assert.ok(steps.every((s, i) => !i || Math.abs(s - steps[i - 1]) < .0003)); // no jolt
 });

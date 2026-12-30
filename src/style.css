@@ -299,7 +299,7 @@ input[type=range] { width: 100%; height: 44px; margin: 0; }
 .fold[aria-expanded=true]::before { transform: rotate(45deg); }
 .plans:has(.fold) li > :is(.open, .tick):first-child { margin-left: 36px; }
 
-/* A swipe slides the screen. The bars stay in place, and between the tabs of a kundli so does all but the open tab. */
+/* A swipe slides the screen. The bars stay in place, and between tabs so does all but the open tab. */
 #bar { view-transition-name: bar; }
 #nav { view-transition-name: nav; }
 [data-within=tabs] .person { view-transition-name: person; }
@@ -330,7 +330,8 @@ input[type=range] { width: 100%; height: 44px; margin: 0; }
 /* The opening, always in the colours of the logo. Should its script fail, it still goes away by itself. */
 #intro { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; justify-items: center; gap: 4px; background: radial-gradient(circle at 50% 45%, #17406f, #06101f min(70vmin, 420px)); animation: gone 0s 8s forwards; transition: opacity .38s ease-in, scale .38s ease-in; }
 [data-opened] #intro { display: none; }
-#intro canvas { width: min(78vmin, 400px); aspect-ratio: 1; }
+#intro canvas { width: min(78vmin, 400px); aspect-ratio: 1; opacity: 0; transition: opacity .35s ease-out; }
+#intro.begun canvas { opacity: 1; }
 #intro b { font-size: 2rem; font-weight: 600; letter-spacing: .04em; background: linear-gradient(105deg, #5cc4ff, #f1e6c3 52%, #ffc22e); background-clip: text; color: transparent; opacity: 0; translate: 0 8px; transition: opacity .5s ease-out, translate .5s ease-out; }
 #intro.named b { opacity: 1; translate: 0 0; }
 #intro.over { opacity: 0; scale: 1.08; pointer-events: none; }

@@ -1272,6 +1272,8 @@ const actions = {
     sync();
   },
   tab(id) {
+    const ids = tabsNow().map(([t]) => t);
+    slide = Math.sign(ids.indexOf(id) - ids.indexOf(shownTab()));
     tab = id;
     render(true).then(() => $(`[role=tab][data-id="${id}"]`)?.focus({ preventScroll: true }));
   },
@@ -1351,6 +1353,8 @@ function sync() {
 }
 
 let drawing = 0;
+// Tabs under the same heading: those of one kundli, and Open kundli with New kundli.
+const beside = (a, b) => (a === 'chart' && b === 'chart') || (a !== b && [a, b].every((p) => p === 'saved' || p === 'new'));
 let slide = 0; // set by a swipe for the drawing it causes: 1 when the new screen comes in from the right, -1 from the left
 async function render(quiet) {
   const mine = ++drawing;
@@ -1387,7 +1391,7 @@ async function render(quiet) {
     if (quiet !== true) scrollTo(0, 0);
   };
   if (!from || !document.startViewTransition) { draw(); return; }
-  Object.assign(document.documentElement.dataset, { slide: from > 0 ? 'left' : 'right', within: document.body.dataset.page === 'chart' && page === 'chart' ? 'tabs' : 'screens' });
+  Object.assign(document.documentElement.dataset, { slide: from > 0 ? 'left' : 'right', within: beside(document.body.dataset.page, page) ? 'tabs' : 'screens' });
   const moving = document.startViewTransition(draw);
   moving.ready.catch(() => {}); // a hidden page or a newer slide skips the movement, not the drawing
   await moving.updateCallbackDone;
@@ -1440,6 +1444,8 @@ document.addEventListener('change', (e) => {
   }
 });
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => window.applyTheme());
+// A tap on Open kundli or New kundli slides like a swipe.
+document.addEventListener('click', (e) => { if (e.target.closest('.tabs.even a:not([aria-current])')) slide = document.body.dataset.page === 'saved' ? 1 : -1; });
 // Close an open row menu when something else is clicked.
 document.addEventListener('click', (e) => document.querySelectorAll('.menu[open]').forEach((m) => { if (!m.contains(e.target)) m.open = false; }));
 wide.addEventListener('change', () => { if (location.hash === '#chart') render(true); });
