@@ -21,9 +21,11 @@
       window.KundliApp?.bars(colour); // the Android app colours the system bars
     }
     applyTheme();
+    // The opening plays when the app is started, not when the page is loaded again.
+    try { if (sessionStorage.getItem('kundli.opened')) document.documentElement.dataset.opened = 'yes'; sessionStorage.setItem('kundli.opened', 'yes'); } catch { document.documentElement.dataset.opened = 'yes'; }
   </script>
-  <script type="module" crossorigin src="./assets/index-BKbo08ka.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-B2TJ6xMz.css">
+  <script type="module" crossorigin src="./assets/index-BjDQLLnu.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-K-lTVckf.css">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="g-chart" gradientUnits="userSpaceOnUse" x2="400" y2="400"><stop/><stop offset=".52"/><stop offset="1"/></linearGradient><linearGradient id="g-icon" gradientUnits="userSpaceOnUse" x2="24" y2="24"><stop/><stop offset=".52"/><stop offset="1"/></linearGradient></svg>
@@ -31,6 +33,7 @@
   <nav id="nav" aria-label="Main"></nav>
   <main id="page" tabindex="-1"></main>
   <dialog id="plan" aria-labelledby="plan-title"></dialog>
-  <div id="toast" role="status"></div>
+  <div id="toast" role="status"></div>
+  <div id="intro" aria-hidden="true"><canvas></canvas><b>LokaYantra</b></div>
 </body>
 </html>
