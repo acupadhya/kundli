@@ -148,7 +148,7 @@ const pages = {
     return ['Settings', `<div class="stack narrow"><div id="notice">${syncNotice()}</div>
       <section class="box stack"><h2>Google Sheet backup</h2><div id="backup" class="stack">${s.link ? linkedCard() : linkSteps()}</div></section>
       <section class="box stack"><h2>Appearance</h2>
-        <label>Theme<select data-setting="theme">${[['black', 'Black and amber'], ['midnight', 'Midnight blue'], ['knight', 'Dark Knight'], ['white', 'White and orange'], ['cream', 'Cream and maroon'], ['device', 'Follow device (black or white)']].map(([value, label]) => option(value, label, s.theme)).join('')}</select></label></section>
+        <label>Theme<select data-setting="theme">${[['sky', 'Sky and gold'], ['amber', 'Black and amber'], ['midnight', 'Midnight blue'], ['knight', 'Dark Knight'], ['white', 'White and orange'], ['cream', 'Cream and maroon'], ['device', 'Follow device (sky or white)']].map(([value, label]) => option(value, label, s.theme)).join('')}</select></label></section>
       <section class="box stack"><h2>Charts</h2>
         <label>Chart style<select data-setting="style">${option('north', 'North Indian', s.style)}${option('south', 'South Indian', s.style)}</select></label>
         <label>Calculation rules<select data-setting="rules">${Object.entries(RULES).map(([k, r]) => option(k, r.label, s.rules)).join('')}</select></label>

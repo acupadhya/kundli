@@ -13,7 +13,8 @@ export function settings() {
   const saved = read(SETTINGS, {});
   // The default was once Jagannatha Hora, and any change stored it. Without the mark it was not a choice made since.
   if (!saved.newRules && saved.rules === 'jhora' && saved.ayanamsa === 'chitra') { delete saved.rules; delete saved.ayanamsa; }
-  return { theme: 'black', style: 'north', rules: 'astrosage', ayanamsa: 'lahiri', dasha: 'vimshottari', newRules: true, saveNew: true, link: null, scriptKey: '', place: null, ...saved };
+  if (saved.theme === 'black') delete saved.theme; // the default before Sky and gold, stored the same way
+  return { theme: 'sky', style: 'north', rules: 'astrosage', ayanamsa: 'lahiri', dasha: 'vimshottari', newRules: true, saveNew: true, link: null, scriptKey: '', place: null, ...saved };
 }
 export const updateSettings = (change) => write(SETTINGS, { ...settings(), ...change });
 

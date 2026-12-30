@@ -71,12 +71,12 @@ static class Program {
 class Window : Form {
     const string Home = "https://acupadhya.github.io/kundli/";
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int what, ref int value, int size);
-    readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
+    readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(6, 16, 31) };
 
     public Window() {
         Text = "LokaYantra";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        BackColor = Color.Black;
+        BackColor = Color.FromArgb(6, 16, 31);
         StartPosition = FormStartPosition.CenterScreen;
         var room = Screen.PrimaryScreen.WorkingArea;
         Size = new Size(Math.Min(room.Width, room.Width * 3 / 4), Math.Min(room.Height, room.Height * 9 / 10));
