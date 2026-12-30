@@ -68,3 +68,7 @@ AGPL-3.0, as required by Swiss Ephemeris. If you host the app, offer its source 
 ## Windows app
 
 `windows/` is a small window around the published app, like the Android one, so publishing the site updates it too. `WEBVIEW2=<folder with Microsoft's WebView2 files> bash windows/build.sh` makes `private/LokaYantra.exe`, one file that needs no installing. It keeps its data in `%LOCALAPPDATA%\My Kundli`.
+
+## Logo
+
+`python brand/logo.py brand` draws it. The app icons are `brand/icon.svg` at 512 and 192 pixels.
