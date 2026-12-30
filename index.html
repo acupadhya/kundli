@@ -19,14 +19,13 @@
       document.documentElement.dataset.theme = theme;
       const colour = document.querySelector('meta[name=theme-color]').content = { sky: '#06101f', amber: '#000000', midnight: '#071126', knight: '#0c0e11', white: '#ffffff', cream: '#fbf4e6' }[theme];
       document.querySelector('link[rel=icon]').href = `./icon-${theme === 'sky' ? 192 : theme}.png`;
-      window.KundliApp?.bars(colour); // the Android app colours the system bars
-      window.KundliApp?.icon?.(theme); // and changes its icon, as the Windows app does
-      window.chrome?.webview?.postMessage(theme);
+      window.KundliApp?.bars(colour); // the Android app colours the system bars, and knows the theme's icon by its colour
+      window.chrome?.webview?.postMessage(theme); // the Windows app changes its icon
     }
     applyTheme();
     // The opening plays when the app is started, not when the page is loaded again.
     try { if (sessionStorage.getItem('kundli.opened')) document.documentElement.dataset.opened = 'yes'; sessionStorage.setItem('kundli.opened', 'yes'); } catch { document.documentElement.dataset.opened = 'yes'; }
-  </script>
+  </script>
   <script type="module" crossorigin src="./assets/index-M8p1iyCc.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-DRM_Ch0k.css">
 </head>
@@ -37,6 +36,6 @@
   <main id="page" tabindex="-1"></main>
   <dialog id="plan" aria-labelledby="plan-title"></dialog>
   <div id="toast" role="status"></div>
-  <div id="intro" aria-hidden="true"><canvas></canvas><b>LokaYantra</b></div>
+  <div id="intro" aria-hidden="true"><canvas></canvas><b>LokaYantra</b></div>
 </body>
 </html>
