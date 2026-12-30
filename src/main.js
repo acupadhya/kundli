@@ -356,9 +356,10 @@ function chartBody(swe, s) {
       <div class="side"><div class="tabs" role="tablist">${tabsNow().filter(([id]) => !(wide.matches && id === 'lagna')).map(([id, label]) => `<button role="tab" data-act="tab" data-id="${id}" aria-selected="${id === shown}">${label}</button>`).join('')}</div>
       <section role="tabpanel" aria-label="${tabsNow().find(([id]) => id === shown)[1]}" class="stack">${CHART_PANES.has(shown) ? '' : about(shown)}${panels[shown](chart, s, swe)}</section></div></div>`;
 }
+const centre = (chosen, behavior) => chosen.parentElement.scrollTo({ left: chosen.offsetLeft - (chosen.parentElement.clientWidth - chosen.offsetWidth) / 2, behavior });
 function wireChart(swe, s) {
   const chosen = $('[role=tab][aria-selected=true]');
-  chosen.parentElement.scrollLeft = chosen.offsetLeft - (chosen.parentElement.clientWidth - chosen.offsetWidth) / 2;
+  centre(chosen);
   const shown = shownTab();
   if (shown === 'palms') showPalm();
   if (!['dasha', 'plan', 'transit'].includes(shown)) return;
@@ -1356,11 +1357,11 @@ let drawing = 0;
 // Tabs under the same heading: those of one kundli, and Open kundli with New kundli.
 const beside = (a, b) => (a === 'chart' && b === 'chart') || (a !== b && [a, b].every((p) => p === 'saved' || p === 'new'));
 let slide = 0; // set by a swipe for the drawing it causes: 1 when the new screen comes in from the right, -1 from the left
-async function render(quiet) {
+async function render(quiet, held) {
   const mine = ++drawing;
   const from = slide;
   slide = 0;
-  const [page, id] = (location.hash.slice(1) || 'home').split('/');
+  const [page, id] = (held?.hash ?? (location.hash.slice(1) || 'home')).split('/');
   let title, html, after;
   try {
     [title, html, after] = await (pages[page] ?? pages.home)(id && decodeURIComponent(id));
@@ -1376,6 +1377,8 @@ async function render(quiet) {
       draft = !done && ['name', 'date', 'time', 'city', 'lat', 'lon'].some((k) => values[k]) ? { values, zone: zone ?? '', picked } : null;
     }
     if (page !== 'new') forSelf = false;
+    const strip = from && page === 'chart' && document.body.dataset.page === 'chart' && $('.side .tabs');
+    const left = strip?.scrollLeft, down = scrollY;
     document.body.dataset.page = page;
     $('#bar').innerHTML = `${top ? '' : `<button class="icon" id="back" aria-label="Back">${ICONS.back}</button>`}<h1>${esc(title)}</h1>`;
     const place = { new: 'saved', edit: 'saved', chart: current?.live ? 'home' : current?.id && current.id === self()?.id ? 'self' : 'saved', palm: palmFor?.from === 'chart' ? 'saved' : 'home', palmistry: 'home', match: 'home', muhurat: 'home', hands: 'home', vastu: 'home', flat: 'home' }[page] ?? page;
@@ -1388,12 +1391,24 @@ async function render(quiet) {
     after?.();
     $('#back')?.addEventListener('click', () => history.back());
     if ($('#birth')) wireBirthForm($('#birth'));
-    if (quiet !== true) scrollTo(0, 0);
+    if (quiet !== true) { $('#page').style.minHeight = ''; scrollTo(0, 0); }
+    if (strip) {
+      // The tabs stay where they are, and the new one is shown from its top, also when it is short.
+      const tabs = $('.side .tabs');
+      const stuck = tabs.parentElement.getBoundingClientRect().top + scrollY - parseFloat(getComputedStyle(tabs).top);
+      const to = Math.max(0, Math.min(down, stuck));
+      $('#page').style.minHeight = `${to + innerHeight}px`;
+      scrollTo(0, to);
+      if (held) tabs.scrollLeft = left;
+    }
+    if (held) held.drawing = mine;
   };
   if (!from || !document.startViewTransition) { draw(); return; }
   Object.assign(document.documentElement.dataset, { slide: from > 0 ? 'left' : 'right', within: beside(document.body.dataset.page, page) ? 'tabs' : 'screens' });
+  if (held) document.documentElement.dataset.held = 'yes'; else delete document.documentElement.dataset.held;
   const moving = document.startViewTransition(draw);
   moving.ready.catch(() => {}); // a hidden page or a newer slide skips the movement, not the drawing
+  if (held) follow(held, moving);
   await moving.updateCallbackDone;
 }
 
@@ -1444,13 +1459,20 @@ document.addEventListener('change', (e) => {
   }
 });
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => window.applyTheme());
-// A tap on Open kundli or New kundli slides like a swipe.
-document.addEventListener('click', (e) => { if (e.target.closest('.tabs.even a:not([aria-current])')) slide = document.body.dataset.page === 'saved' ? 1 : -1; });
+// A tap on Open kundli, New kundli or the menu slides like a swipe.
+document.addEventListener('click', (e) => {
+  const to = e.target.closest('.tabs.even a:not([aria-current]), #nav > :not([aria-current])');
+  if (!to) return;
+  const place = SCREENS.indexOf(document.body.dataset.page), here = $('#nav [aria-current]');
+  const before = place >= 0 ? place : SCREENS.indexOf(screenOf(here));
+  slide = Math.sign(SCREENS.indexOf(screenOf(to)) - before);
+});
 // Close an open row menu when something else is clicked.
 document.addEventListener('click', (e) => document.querySelectorAll('.menu[open]').forEach((m) => { if (!m.contains(e.target)) m.open = false; }));
 wide.addEventListener('change', () => { if (location.hash === '#chart') render(true); });
 // A swipe left opens the next chart tab or main screen, a swipe right the one before it.
 const SCREENS = ['home', 'saved', 'new', 'self', 'settings'];
+const screenOf = (link) => link?.dataset.act ?? link?.hash.slice(1);
 // What scrolls sideways under the finger, such as a wide table, scrolls first.
 function besideTab(from, step) {
   const field = from.closest('input, textarea, select');
@@ -1463,34 +1485,147 @@ function besideTab(from, step) {
   if (page === 'chart') {
     const chosen = $('[role=tab][aria-selected=true]');
     const beside = step > 0 ? chosen?.nextElementSibling : chosen?.previousElementSibling;
-    if (beside || !isSelf()) return beside;
+    if (beside) return { tab: beside.dataset.id };
+    if (!isSelf()) return null;
   }
   // Self is among the main screens: before its first tab and after its last come the screens beside it.
   const screen = SCREENS.indexOf(page === 'chart' ? 'self' : page);
   const to = screen >= 0 && SCREENS[screen + step];
-  return to && { click: () => { if (to === 'self') actions.self(); else location.hash = to; } };
+  return to && { screen: to };
 }
 function go(to, step) {
   if (!to) return;
   slide = step;
-  to.click();
+  if (to.tab) actions.tab(to.tab); else if (to.screen === 'self') actions.self(); else location.hash = to.screen;
 }
+
+// Under a finger the next screen is drawn at once and moves with it, so it can be held in between or sent back.
+// The address changes only when it is let go there. The screen it replaces is kept whole until then.
+let held = null; // { step, to, hash, at: how far it has come, 0 to 1, goal: where it goes once let go, … }
+function remember() {
+  const parts = ['#bar', '#nav', '#page'].map((id) => [$(id), [...$(id).childNodes]]);
+  const across = [...document.querySelectorAll('#page :is(.tabs, .scroll)')].map((el) => [el, el.scrollLeft]);
+  const kept = [drawn, viewedFrom, ticked].map((all) => [all, [...all]]);
+  const was = [current, tab, draft, forSelf, palmFor, transitAt, datesNow, periodsIn, systemPrefix, refreshKept];
+  const { page } = document.body.dataset, { title } = document, down = scrollY, { minHeight } = $('#page').style;
+  return () => {
+    [current, tab, draft, forSelf, palmFor, transitAt, datesNow, periodsIn, systemPrefix, refreshKept] = was;
+    sessionStorage.setItem('kundli.current', JSON.stringify(current));
+    sessionStorage.setItem('kundli.palmFor', JSON.stringify(palmFor));
+    for (const [all, items] of kept) { all.clear(); for (const item of items) if (all instanceof Map) all.set(...item); else all.add(item); }
+    document.body.dataset.page = page;
+    document.title = title;
+    for (const [el, nodes] of parts) el.replaceChildren(...nodes);
+    $('#page').style.minHeight = minHeight;
+    for (const [el, left] of across) el.scrollLeft = left;
+    scrollTo(0, down);
+  };
+}
+function hold(to, step) {
+  held = { step, to, at: 0, back: remember() };
+  if (to.tab) tab = to.tab;
+  else if (to.screen === 'self' && self()) { show(self()); tab = 'lagna'; held.hash = 'chart'; } else held.hash = to.screen;
+  slide = step;
+  render(Boolean(to.tab), held);
+  return held;
+}
+const place = (h) => h.parts?.forEach((a) => { a.currentTime = h.at * a.effect.getComputedTiming().endTime; });
+async function follow(h, moving) {
+  h.moving = moving;
+  // If the browser ends it early, as when the window changes size, the screen goes where it was going.
+  moving.finished.catch(() => {}).then(() => conclude(h));
+  try { await moving.ready; } catch { return; }
+  h.parts = document.getAnimations().filter((a) => a.effect.pseudoElement?.startsWith('::view-transition'));
+  h.parts.forEach((a) => a.pause());
+  place(h);
+  if (h.goal !== undefined) settle(h);
+}
+function letGo(h, goal) {
+  h.goal = goal;
+  if (h.parts) settle(h);
+}
+function settle(h) {
+  const from = h.at, far = Math.abs(h.goal - from);
+  const time = h.hurry || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 90 + 190 * far;
+  let begun;
+  const frame = (now) => {
+    if (h.over) return;
+    begun ??= now;
+    const t = time ? Math.min(1, (now - begun) / time) : 1;
+    h.at = from + (h.goal - from) * (1 - (1 - t) ** 3);
+    place(h);
+    if (t < 1) requestAnimationFrame(frame); else conclude(h);
+  };
+  if (time) requestAnimationFrame(frame); else conclude(h);
+}
+function conclude(h) {
+  if (h.over) return;
+  h.over = true;
+  if (held === h) held = null;
+  if (!h.goal) h.back();
+  else if (h.hash) history.pushState(null, '', `#${h.hash}`);
+  if (h.drawing !== drawing) render(true); // a backup finished meanwhile and drew over it
+  h.moving.skipTransition();
+  delete document.documentElement.dataset.held;
+  if (!h.goal) return;
+  if (h.hash) $('#page').focus({ preventScroll: true });
+  else centre($('[role=tab][aria-selected=true]'), 'smooth');
+  dispatchEvent(new Event('opened'));
+}
+
 let swipe = null;
 document.addEventListener('touchstart', (e) => {
+  if (e.touches.length > 1) { if (swipe?.held) letGo(swipe.held, 0); swipe = null; return; }
   const [{ clientX: x, clientY: y }] = e.touches;
+  // A new swipe does not wait for the one before it to finish moving.
+  if (held?.goal !== undefined) { if (held.parts) conclude(held); else held.hurry = true; }
+  swipe = { x, y, at: e.timeStamp, last: x, then: e.timeStamp, speed: 0 };
   // Asked at the start, because a table that reaches its end during this swipe has used it up.
-  swipe = e.touches.length === 1 && { x, y, at: e.timeStamp, next: besideTab(e.target, 1), back: besideTab(e.target, -1) };
+  if (!held) look(swipe, document.elementFromPoint(x, y) ?? e.target);
+  // Drawing the next screen takes this element off the page, and its touches then no longer reach the document.
+  for (const [kind, run] of [['touchmove', drag], ['touchend', drop], ['touchcancel', drop]]) e.target.addEventListener(kind, run, { passive: false });
+  const done = (end) => {
+    if (end.touches.length) return;
+    for (const [kind, run] of [['touchmove', drag], ['touchend', drop], ['touchcancel', drop]]) e.target.removeEventListener(kind, run);
+    for (const kind of ['touchend', 'touchcancel']) e.target.removeEventListener(kind, done);
+  };
+  for (const kind of ['touchend', 'touchcancel']) e.target.addEventListener(kind, done);
 }, { passive: true });
-document.addEventListener('touchcancel', () => { swipe = null; });
-document.addEventListener('touchend', (e) => {
+document.addEventListener('touchmove', () => {}, { passive: false }); // without this the browser does not wait for drag()
+function look(s, from) {
+  s.next = besideTab(from, 1);
+  s.back = besideTab(from, -1);
+}
+function drag(e) {
   if (!swipe) return;
-  const { x, y, at, next, back } = swipe;
+  const [{ clientX: x, clientY: y }] = e.touches;
+  if (!swipe.moving) {
+    const across = x - swipe.x, down = Math.abs(y - swipe.y);
+    if (Math.max(Math.abs(across), down) < 8) return;
+    if (held) { if (e.cancelable) e.preventDefault(); return; } // the screen before is still being drawn
+    if (!('next' in swipe)) look(swipe, $('#page'));
+    const to = across < 0 ? swipe.next : swipe.back;
+    // A finger that stayed still first is a press and hold.
+    if (!to || Math.abs(across) < 1.5 * down || e.timeStamp - swipe.at > 500) { swipe = null; return; }
+    Object.assign(swipe, { moving: true, step: across < 0 ? 1 : -1, to });
+    if (document.startViewTransition) swipe.held = hold(to, swipe.step);
+  }
+  if (e.cancelable) e.preventDefault();
+  if (e.timeStamp > swipe.then) swipe.speed = (x - swipe.last) / (e.timeStamp - swipe.then); // pixels in a millisecond
+  Object.assign(swipe, { last: x, then: e.timeStamp });
+  if (!swipe.held || swipe.held.over) return;
+  swipe.held.at = Math.min(1, Math.max(0, (swipe.x - x) * swipe.step / innerWidth));
+  place(swipe.held);
+}
+function drop(e) {
+  const s = swipe;
   swipe = null;
-  const across = e.changedTouches[0].clientX - x;
-  // A longer touch is a press and hold.
-  if (e.timeStamp - at > 500 || Math.abs(across) < 60 || Math.abs(across) < 2 * Math.abs(e.changedTouches[0].clientY - y)) return;
-  if (across < 0) go(next, 1); else go(back, -1);
-});
+  if (!s?.moving) return;
+  const speed = e.timeStamp - s.then > 100 ? 0 : -s.speed * s.step; // towards the new screen
+  const far = (s.x - s.last) * s.step / innerWidth;
+  const goal = e.type === 'touchcancel' || far <= 0 ? 0 : Math.abs(speed) > .3 ? Number(speed > 0) : Number(far > .5);
+  if (s.held) letGo(s.held, goal); else if (goal) go(s.to, s.step);
+}
 // The same with two fingers on a touchpad. One gesture sends many events, so it ends with a pause.
 let wheel = { at: 0 };
 document.addEventListener('wheel', (e) => {

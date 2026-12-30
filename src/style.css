@@ -302,16 +302,31 @@ input[type=range] { width: 100%; height: 44px; margin: 0; }
 /* A swipe slides the screen. The bars stay in place, and between tabs so does all but the open tab. */
 #bar { view-transition-name: bar; }
 #nav { view-transition-name: nav; }
+::view-transition-group(bar), ::view-transition-group(nav) { z-index: 1; }
+::view-transition-group(title), ::view-transition-group(back) { z-index: 2; }
 [data-within=tabs] .person { view-transition-name: person; }
 [data-within=tabs] .split > section { view-transition-name: lagna; }
 [data-within=tabs] .tabs { view-transition-name: tabs; }
-::view-transition-group(*) { animation-duration: .24s; }
-::view-transition-old(root), ::view-transition-new(root) { animation: .24s ease-out both slide-in; mix-blend-mode: normal; }
+::view-transition-group(*) { animation-duration: .3s; }
+::view-transition-old(root), ::view-transition-new(root) { animation: .3s ease-out both slide-in; mix-blend-mode: normal; }
 ::view-transition-old(root) { animation-name: slide-out; }
 [data-slide=left] { --from: 100%; --to: -100%; }
 [data-slide=right] { --from: -100%; --to: 100%; }
 @keyframes slide-in { from { transform: translateX(var(--from)); } }
 @keyframes slide-out { to { transform: translateX(var(--to)); } }
+/* Under a finger they move evenly with it, also where animations are turned off. */
+[data-held]::view-transition-new(root) { animation-name: drag-in; animation-timing-function: linear; }
+[data-held]::view-transition-old(root) { animation-name: drag-out; animation-timing-function: linear; }
+/* One heading goes before the other comes, so that they are never read through each other. */
+[data-held][data-within=screens] #bar h1 { view-transition-name: title; }
+[data-held][data-within=screens] #back { view-transition-name: back; }
+[data-held]::view-transition-old(title), [data-held]::view-transition-old(back) { animation-name: leave; }
+[data-held]::view-transition-new(title), [data-held]::view-transition-new(back) { animation-name: arrive; }
+::view-transition-old(title), ::view-transition-new(title) { width: auto; height: 100%; }
+@keyframes leave { 50%, to { opacity: 0; } }
+@keyframes arrive { from, 50% { opacity: 0; } }
+@keyframes drag-in { from { transform: translateX(var(--from)); } }
+@keyframes drag-out { to { transform: translateX(var(--to)); } }
 /* Where animations are turned off, the screens fade instead of moving. */
 @media (prefers-reduced-motion: reduce) {
   @keyframes slide-in { from { opacity: 0; } }
